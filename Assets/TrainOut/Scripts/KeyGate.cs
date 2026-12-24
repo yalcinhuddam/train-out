@@ -135,7 +135,7 @@ namespace TrainOut
             shackle.localRotation=Quaternion.Euler(0,0,32*t*t);
         }
 
-        public void Animate(float dt,bool covered)
+        public void Animate(float dt,bool covered,ToySound sound)
         {
             if(shake>0)
             {
@@ -171,6 +171,8 @@ namespace TrainOut
                 }
             }
 
+            if(elapsed>=Insert && elapsed-dt<Insert) sound?.Feel(Haptic.Light);
+            if(elapsed>=Insert+Turn && elapsed-dt<Insert+Turn) sound?.Feel(Haptic.Rigid);
             float push=Mathf.SmoothStep(0,1,elapsed/Insert);
             float turn=Mathf.SmoothStep(0,1,(elapsed-Insert)/Turn);
             float open=Mathf.SmoothStep(0,1,(elapsed-Insert-Turn+.045f)/.13f);

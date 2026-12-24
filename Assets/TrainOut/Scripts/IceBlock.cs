@@ -130,6 +130,7 @@ namespace TrainOut
         void Break()
         {
             kit.Sound?.Play(Cue.Rock);
+            kit.Sound?.Feel(Haptic.Ice);
             burst=BreakTime;
             chips=new Transform[8];
             for(int i=0;i<chips.Length;i++)

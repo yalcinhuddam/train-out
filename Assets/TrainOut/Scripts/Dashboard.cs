@@ -199,15 +199,19 @@ namespace TrainOut
                 tray.Quad(-121,y,126,32,tone,16,StationUI.Face.Gloss);
                 tray.Text(difficulty,-121,y,17,110,Color.white);
             }
-            tray.Shadow(HintX,y+4,112,38,5);
-            tray.Quad(HintX,y+2,117,40,new Color32(196,109,15,255),20);
-            tray.Quad(HintX,y,117,40,new Color32(255,168,25,255),20);
-            tray.Quad(HintX,y,115,38,new Color32(255,200,31,255),19,StationUI.Face.Gloss);
-            float bulb=HintX-33;
+            DrawHintButton(tray,HintX,y);
+        }
+        internal static void DrawHintButton(StationUI tray,float x,float y)
+        {
+            tray.Shadow(x,y+4,112,38,5);
+            tray.Quad(x,y+2,117,40,new Color32(196,109,15,255),20);
+            tray.Quad(x,y,117,40,new Color32(255,168,25,255),20);
+            tray.Quad(x,y,115,38,new Color32(255,200,31,255),19,StationUI.Face.Gloss);
+            float bulb=x-33;
             tray.Quad(bulb,y+10,8,5,StationUI.Ink,2);
             tray.Quad(bulb,y+4,10,7,Color.white,2);
             tray.Quad(bulb,y-4,18,18,Color.white,9);
-            tray.Text("HINT",HintX+12,y,23,66,StationUI.Ink);
+            tray.Text("HINT",x+12,y,23,66,StationUI.Ink);
         }
         public void Tick(float dt)
         {

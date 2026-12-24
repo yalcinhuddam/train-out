@@ -202,6 +202,7 @@ namespace TrainOut
             cap.localScale=new Vector3(1,frame,frame);
             if(frame>0) return;
             Opening=false;
+            kit.Sound?.Feel(Haptic.Rigid);
             root.gameObject.SetActive(false);
         }
     }

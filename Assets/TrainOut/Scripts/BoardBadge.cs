@@ -166,7 +166,9 @@ namespace TrainOut
             OpeningLayer=false;
             foreach(var tray in layers.Values)
             {
+                bool opening=tray.Opening;
                 tray.Animate(dt);
+                if(opening && !tray.Opening) kit.Sound?.Feel(Haptic.Layers);
                 OpeningLayer|=tray.Opening;
             }
             OpeningGarage=false;
@@ -179,7 +181,7 @@ namespace TrainOut
             foreach(var pair in keys.Values)
             {
                 bool locked=pair.Latched;
-                pair.Animate(dt,Covered(pair.Target));
+                pair.Animate(dt,Covered(pair.Target),kit.Sound);
                 if(locked && !pair.Latched) kit.Sound?.Play(Cue.Key);
                 TurningKey|=pair.Busy;
             }

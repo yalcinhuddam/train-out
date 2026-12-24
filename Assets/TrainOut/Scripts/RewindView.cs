@@ -220,10 +220,15 @@ namespace TrainOut
             var v=Trains[r.Engine];
             if(r.Moving)
             {
+                float previous=r.Position.x-r.Origin.x;
+                float start=r.Progress;
                 r.Advance(dt);
+                bool Crossed(float mark)=>start<mark && r.Progress>=mark;
+                if(Crossed(.15f) || Crossed(.50f) || Crossed(.85f)) kit.Sound?.Feel(Haptic.Light);
                 float distance=r.Position.x-r.Origin.x;
                 v.Chassis.position=v.Home+Vector3.right*(distance*.01f);
                 Roll(r.Engine,distance,BodyRock(r.Progress,Mathf.Sin(r.Progress*Mathf.PI)));
+                WheelSparks(v,previous,distance,dt);
                 SetDrum(r.Progress);
                 spinMarks.gameObject.SetActive(r.Progress>.015f && r.Moving);
                 spinMarks.localScale=Vector3.one*(1+.085f*Mathf.Sin(r.Progress*25));

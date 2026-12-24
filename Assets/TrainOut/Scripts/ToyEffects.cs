@@ -8,6 +8,99 @@ namespace TrainOut
         // collision samples stay in board space.
         float clock;
 
+        struct Spark
+        {
+            public MeshRenderer Shape,Engine;
+            public Vector3 Contact,Trail;
+            public float Age;
+        }
+        const float SparkLifetime=.105f;
+        readonly Spark[] sparks=new Spark[24];
+        Mesh sparkMesh;
+        Material sparkMaterial;
+        readonly MaterialPropertyBlock sparkClip=new MaterialPropertyBlock();
+
+        // A short spray at the trailing axle. Count rail travel, not frames or
+        // wheel spin: the wheels also turn during the stationary impact pose.
+        void WheelSparks(View v,float before,float now,float dt)
+        {
+            if(dt<=0 || Mathf.Abs(now-before)<80*dt || !v.Paint.gameObject.activeInHierarchy) return;
+            int joint=Mathf.FloorToInt((now+40)/64);
+            if(joint==Mathf.FloorToInt((before+40)/64)) return;
+            if(!sparkMesh)
+            {
+                sparkMesh=kit.NewMesh("Wheel sparks");
+                sparkMesh.vertices=new[]{new Vector3(-.07f,0,-.14f),new Vector3(.34f,0,-.14f),
+                    new Vector3(-.07f,0,.25f),new Vector3(.34f,0,.25f)};
+                sparkMesh.uv=new[]{Vector2.zero,Vector2.right,Vector2.up,Vector2.one};
+                sparkMesh.triangles=new[]{0,2,1,1,2,3};
+                sparkMaterial=kit.Own(new Material(Resources.Load<Shader>("TrainOut/WheelSparks")));
+            }
+            int slot=0;
+            while(slot<sparks.Length && sparks[slot].Shape && sparks[slot].Shape.enabled) slot++;
+            if(slot==sparks.Length) return;
+            ref Spark spark=ref sparks[slot];
+            if(!spark.Shape)
+            {
+                spark.Shape=kit.Draw(null,sparkMesh);
+                spark.Shape.sharedMaterial=sparkMaterial;
+            }
+            var pose=v.Paint.transform;
+            var eye=BoardPlane*Vector3.up;
+            float facing=Vector3.Dot(pose.forward,eye);
+            bool endOn=Mathf.Abs(facing)<.15f;
+            float side=endOn ? ((joint&1)==0 ? 1 : -1) : Mathf.Sign(facing);
+            // In an end-on view the wheel rim hides the tread. Start at its outside edge.
+            var contact=pose.TransformPoint(now>before ? -.24f : .20f,.15f-ToyKit.WheelRadius,
+                (endOn ? .37f : .29f)*side);
+            var trail=Vector3.ProjectOnPlane(pose.right,eye).normalized*Mathf.Sign(before-now);
+            var across=Vector3.Cross(trail,eye);
+            var t=spark.Shape.transform;
+            t.SetParent(pose,false);
+            t.SetPositionAndRotation(contact+eye*.075f,Quaternion.LookRotation(across,eye));
+            float width=Mathf.Sign(side*Vector3.Dot(across,pose.forward));
+            float scale=.82f+.06f*(joint&3);
+            t.localScale=new Vector3(scale,1,width*(endOn ? 1 : .70f)*scale);
+            // Let the axle pull ahead of each spray, capped at one wheel diameter
+            // so the flecks still follow a bend instead of hanging over the cord.
+            float speed=Mathf.Abs(now-before)*.01f/dt;
+            spark.Contact=t.localPosition;
+            var drift=endOn ? Vector3.right : new Vector3(1,0,-.32f*width);
+            spark.Trail=t.localRotation*drift*Mathf.Min(2*ToyKit.WheelRadius,speed*SparkLifetime*.6f);
+            spark.Engine=v.Paint;
+            spark.Age=0;
+            spark.Shape.enabled=true;
+            kit.Effect(spark.Shape,"_Age",0);
+        }
+
+        internal void TickSparks(float dt)
+        {
+            if(!sparkMesh) return;
+            for(int i=0;i<sparks.Length;i++)
+            {
+                ref Spark spark=ref sparks[i];
+                if(!spark.Shape || !spark.Shape.enabled) continue;
+                spark.Age+=dt/SparkLifetime;
+                if(spark.Age>=1 || !spark.Engine.gameObject.activeInHierarchy)
+                {
+                    spark.Shape.enabled=false;
+                    continue;
+                }
+                spark.Shape.transform.localPosition=spark.Contact+spark.Trail*spark.Age;
+                if(spark.Engine.sharedMaterial==kit.Entering)
+                {
+                    spark.Engine.GetPropertyBlock(sparkClip);
+                    var plane=sparkClip.GetVector("_TunnelPlane");
+                    if(Vector3.Dot((Vector3)plane,spark.Shape.transform.position)+plane.w>-.08f)
+                    {
+                        spark.Shape.enabled=false;
+                        continue;
+                    }
+                }
+                kit.Effect(spark.Shape,"_Age",spark.Age);
+            }
+        }
+
         struct Puff
         {
             public MeshRenderer Shape;
@@ -104,12 +197,16 @@ namespace TrainOut
             var rock=BodyRock(time,weight);
             Roll(p,tow.Distance+runOut+slip,rock);
 
+            bool outsidePortal=p.Passage==null || tow.Distance<p.Run-62 || tow.Distance>p.Passage.Transfer+60;
+            if(left>38 && outsidePortal)
+                WheelSparks(v,tow.PreviousDistance,tow.Distance,tow.StepSeconds);
             if(tow.Clear && left<38 && !v.Arrived)
             {
                 portal.Shake=.18f;
                 v.Arrived=true;
+                if(!tow.Docking && !p.Follower) kit.Sound?.Feel(Haptic.Soft);
             }
-            if(after<0 && left>62 && (p.Passage==null || tow.Distance<p.Run-62 || tow.Distance>p.Passage.Transfer+60) && (Cross(.07f) || (int)(time/.24f)>(int)(prev/.24f)))
+            if(after<0 && left>62 && outsidePortal && (Cross(.07f) || (int)(time/.24f)>(int)(prev/.24f)))
                 Dust(v.Paint.transform.TransformPoint(ToyKit.SteamOutlet(p.Track.Vertical,rock)),4,true);
             if(p.Follower) return;
             // Tie the clacks to distance along the track, including bends.

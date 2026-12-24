@@ -166,6 +166,7 @@ namespace TrainOut
             else if(visible)
             {
                 kit.Sound?.Play(Cue.Rock);
+                kit.Sound?.Feel(Haptic.Heavy);
                 hit=0;
                 burst=Duration;
                 debris=new Transform[14];

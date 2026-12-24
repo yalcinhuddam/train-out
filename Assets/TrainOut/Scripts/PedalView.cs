@@ -108,6 +108,7 @@ namespace TrainOut
             {
                 pedal.Closed=true;
                 kit.Sound?.Play(Cue.Click,trigger.Receiver.Paint);
+                kit.Sound?.Feel(Haptic.Rigid);
             }
 
             pedal.Hint=Mathf.Max(0,pedal.Hint-dt);

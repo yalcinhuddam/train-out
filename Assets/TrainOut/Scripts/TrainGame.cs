@@ -37,15 +37,16 @@ namespace TrainOut
         readonly Dictionary<int,Vector2> fingers=new Dictionary<int,Vector2>();
         bool navigating;
         readonly Dictionary<Piece,float> blockedPairs=new Dictionary<Piece,float>();
+        readonly HashSet<Piece> penalizedTrains=new HashSet<Piece>();
         public int Lives {get;private set;}
         float remaining;
-        public enum Mode { Ready, Running, Paused, Won, Lost }
+        public enum Mode { Ready, Running, Paused, Won, Lost, Intro }
         public Mode State {get;private set;}
         sealed class Motion
         {
             public readonly Piece Train;
             public readonly Move Plan;
-            public bool HitBarrier;
+            public bool HitObstacle;
             public readonly bool PedalReturn;
             public readonly CableImpact Impact;
             public readonly CableTow Tow;
@@ -168,8 +169,8 @@ namespace TrainOut
             if(number<1 || number>Layouts.Count) return;
             saveProgress=false;
             EditorTestLevel=number;
+            seenHint[number-1]=false;
             Load(number-1);
-            seenHint[level]=false;
         }
 
         public void LoadFixture(int index,Puzzle puzzle)=>LoadBoard(index,puzzle);
@@ -198,6 +199,7 @@ namespace TrainOut
             active.Clear();
             waiting.Clear();
             blockedPairs.Clear();
+            penalizedTrains.Clear();
             ClearSuggestion();
             State=Mode.Ready;
             field.MeasureBoard(world);
@@ -209,6 +211,7 @@ namespace TrainOut
             field.SetHeadlights(NightMode);
             sound?.Reset();
             kit.Sound=sound;
+            if(Application.IsPlaying(gameObject)) BeginIntro();
         }
         public Vector2 PauseButton=>hud.PauseScreen;
         public void Fit()
@@ -399,7 +402,7 @@ namespace TrainOut
             if(!Modal) ZoomShortcuts();
 #endif
             if(Input.GetKeyDown(KeyCode.Escape)) Pause();
-            if(Input.GetKeyDown(KeyCode.R)) { Load(level); return; }
+            if(State!=Mode.Intro && Input.GetKeyDown(KeyCode.R)) { Load(level); return; }
             if(Modal) PanelInput();
             else if(Input.touchCount>0) TouchInput();
             else MouseInput();
@@ -455,6 +458,7 @@ namespace TrainOut
                 SuggestedTrain=fallback;
             }
             hintRemaining=HintDuration;
+            if(SuggestedTrain!=null) sound?.Feel(Haptic.Light);
         }
 
         public void Tap(Vector2 screen)
@@ -463,6 +467,7 @@ namespace TrainOut
             if(hud.ThemeHit(screen))
             {
                 NightMode=!NightMode;
+                sound?.Feel(Haptic.Light);
                 hud.SetNight(NightMode);
                 field.SetHeadlights(NightMode);
                 hud.Fit();
@@ -492,9 +497,10 @@ namespace TrainOut
                 ClearSuggestion();
                 sound?.Play(Cue.Button);
                 Board.Rewind.Begin();
+                sound?.Feel(Haptic.Light);
                 State=Mode.Running;
             }
-            else if(target!=null) Launch(target);
+            else if(target!=null) Launch(target,pad);
         }
 
         // Resolve a tap without changing state, so editor checks can also
@@ -504,6 +510,7 @@ namespace TrainOut
         {
             padHit=false;
             gear=false;
+            if(State==Mode.Intro) return null;
             if(!lens.pixelRect.Contains(screen) || hud.ThemeHit(screen) || hud.HintHit(screen)) return null;
             var axis=lens.transform;
             var offset=lens.ScreenPointToRay(screen).origin-axis.position;
@@ -576,7 +583,9 @@ namespace TrainOut
             }
             return best;
         }
-        public void Launch(Piece train)
+        public void Launch(Piece train)=>Launch(train,false);
+
+        void Launch(Piece train,bool pad)
         {
             if(train.Gone || remaining<=0 || Lives<=0 || State!=Mode.Ready && State!=Mode.Running) return;
             if(train.Follower) train=train.Partner;
@@ -598,11 +607,14 @@ namespace TrainOut
                 if(!Board.Hidden(train.Track))
                 {
                     sound?.Play(Cue.Blocked);
+                    sound?.Feel(Haptic.Light);
                     field.Pulse(Board.Held(train)?train:train.Partner);
                 }
                 return;
             }
             sound?.Play(Cue.Click,train.Paint);
+            sound?.Feel(train.Partner!=null || train.Track.Gauge>1 ? Haptic.Medium :
+                        pad ? Haptic.Light : Haptic.Soft);
             waiting.Add(train);
             State=Mode.Running;
             Dispatch();
@@ -649,7 +661,7 @@ namespace TrainOut
                         field.Pulse(plan.Obstacle);
                         if(plan.WireIndex>=0) field.MarkBlock(train,plan,null,0,lens);
                         sound?.Play(plan.WireIndex>=0 ? Cue.Cable : Cue.Bump);
-                        LoseLife();
+                        LoseLife(train,Haptic.Heavy);
                         hud.Show(remaining,Lives);
                         if(Lives==0)
                         {
@@ -663,6 +675,7 @@ namespace TrainOut
                     mate.Departing=plan.Clear;
                 }
                 train.Departing=plan.Clear;
+                if(train.Automatic) sound?.Feel(Haptic.Light);
                 // Leave time for the player to follow the light before the red engine exits.
                 float pace=train.Circuit==null ? 1 : train.Automatic ? (train.Passage==null ? 1.6f : 1) : 2.35f;
                 active.Add(new Motion(train,plan,Board.Ferry?.Carrier==train,pace:pace));
@@ -676,9 +689,18 @@ namespace TrainOut
             }
         }
 
-        void LoseLife()
+        void LoseLife(Piece train,Haptic feedback=Haptic.Life)
         {
+            // Launch routes both ends of a linked pair through the same leader.
+            // Keep the collision feedback on retries, but charge only once per attempt.
             if(Lives==0) return;
+            if(!penalizedTrains.Add(train))
+            {
+                // A normal recoil already gave its light tap at contact.
+                if(feedback!=Haptic.Life) sound?.Feel(Haptic.Light);
+                return;
+            }
+            sound?.Feel(feedback);
             Lives--;
             if(Lives>0) sound?.Play(Cue.Heart);
             lifeFlash=LifeFlashDuration;
@@ -689,13 +711,14 @@ namespace TrainOut
             ClearSuggestion();
             State=won ? Mode.Won : Mode.Lost;
             sound?.Play(won ? Cue.Win : Cue.Lose);
+            sound?.Feel(won ? Haptic.Win : Haptic.Fail);
             if(sound!=null) StartPanel(won);
         }
 
         public void Step(float dt)
         {
             sound?.Tick(dt);
-            if(State==Mode.Paused) panelTime+=dt*AnimationSpeed;
+            if(State==Mode.Paused || State==Mode.Intro) panelTime+=dt*AnimationSpeed;
             else
             {
                 // Include the last motion frame, then reuse the stationary light mesh.
@@ -704,11 +727,13 @@ namespace TrainOut
                 if(NightMode && (moving || Busy)) field.UpdateHeadlights();
             }
             if(sound!=null) DrawUI(dt);
+            sound?.FlushHaptics(dt);
         }
 
         void StepBoard(float dt)
         {
             float animationDt=dt*AnimationSpeed;
+            field.TickSparks(animationDt);
             field.TickMarks(animationDt,lens);
             // Input, sound playback and the level timer keep their real-time cadence.
             hud.Tick(animationDt);
@@ -733,9 +758,9 @@ namespace TrainOut
                 var barrier=motion.Plan.Barrier;
                 // A key already in flight owns this lock. Stop short of contact
                 // until the shackle lifts, then continue without charging a life.
-                if(barrier!=null && !motion.HitBarrier && field.Unlocking(barrier) &&
+                if(barrier!=null && !motion.HitObstacle && field.Unlocking(barrier) &&
                     motion.Elapsed+animationDt>=motion.Tow.TravelTime) continue;
-                if(barrier!=null && !motion.HitBarrier && !Board.BarrierClosed(barrier) && !field.Unlocking(barrier))
+                if(barrier!=null && !motion.HitObstacle && !Board.BarrierClosed(barrier) && !field.Unlocking(barrier))
                 {
                     float distance=motion.Tow.Distance;
                     var train=motion.Train;
@@ -778,6 +803,22 @@ namespace TrainOut
             var v=field.Trains[moving];
             tow.AdvanceTo(motion.Elapsed);
             float after=Mathf.Max(0,motion.Elapsed-tow.TravelTime);
+            if(!plan.Clear && !motion.HitObstacle && motion.Elapsed>=tow.TravelTime)
+            {
+                motion.HitObstacle=true;
+                if(!moving.Follower && plan.Barrier!=null)
+                {
+                    field.HitBarrier(moving,plan.Barrier,lens,motion.PedalReturn);
+                    if(!motion.PedalReturn)
+                        LoseLife(moving,plan.Barrier.Lock!=0 ? Haptic.LockHit : Haptic.Heavy);
+                }
+                else if(!moving.Follower)
+                {
+                    // The heart is charged later, when the train finishes recoiling.
+                    sound?.Feel(penalizedTrains.Contains(moving) ? Haptic.Light :
+                                impact!=null ? Haptic.Medium : Haptic.Heavy);
+                }
+            }
             float lift=0;
             if(impact!=null)
             {
@@ -796,15 +837,6 @@ namespace TrainOut
                 lift=kick*.045f;
                 if(plan.Barrier!=null)
                 {
-                    if(!motion.HitBarrier && motion.Elapsed>=tow.TravelTime)
-                    {
-                        motion.HitBarrier=true;
-                        if(!moving.Follower)
-                        {
-                            field.HitBarrier(moving,plan.Barrier,lens,motion.PedalReturn);
-                            if(!motion.PedalReturn) LoseLife();
-                        }
-                    }
                     if(!motion.PedalReturn) field.Tint(moving,kick*.4f);
                 }
                 else if(after>0)
@@ -883,7 +915,7 @@ namespace TrainOut
                 obstacle.Chassis.position=obstacle.Home;
                 field.Roll(plan.Obstacle,0);
                 obstacle.Cord.Render();
-                LoseLife();
+                LoseLife(moving);
                 field.Tint(plan.Obstacle,0);
             }
         }

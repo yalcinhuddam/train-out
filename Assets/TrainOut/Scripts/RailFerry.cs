@@ -199,7 +199,11 @@ namespace TrainOut
                 star.localScale=new Vector3(size,1,size);
             }
             const float click=RailFerry.LockTime*.55f;
-            if(after>=click && after-dt<click) kit.Sound?.Play(Cue.Link);
+            if(after>=click && after-dt<click)
+            {
+                kit.Sound?.Play(Cue.Link);
+                kit.Sound?.Feel(Haptic.Heavy);
+            }
         }
     }
 }

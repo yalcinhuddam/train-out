@@ -11,7 +11,7 @@ namespace TrainOut
         float lifeFlash;
         readonly bool[] seenHint=new bool[Layouts.Count];
         bool home,confirm;
-        bool Modal=>State==Mode.Paused || State==Mode.Won || State==Mode.Lost;
+        bool Modal=>State==Mode.Paused || State==Mode.Won || State==Mode.Lost || State==Mode.Intro;
         enum Control { None, Sound, Music, Haptics, Primary, Secondary }
         Control pressed;
         int pointer;
@@ -27,6 +27,7 @@ namespace TrainOut
 
         void ClearPanel()
         {
+            ClearIntro();
             if(portrait) portrait.targetTexture=null;
             portrait=null;
             resultTrack=approach=null;
@@ -54,7 +55,12 @@ namespace TrainOut
             }
             if(State!=Mode.Paused || button!=Control.Primary) sound.Play(Cue.Button);
             bool primary=button==Control.Primary;
-            if(confirm)
+            if(State==Mode.Intro)
+            {
+                ClearIntro();
+                State=Mode.Ready;
+            }
+            else if(confirm)
             {
                 if(primary) RestartCampaign();
                 else confirm=false;
@@ -72,11 +78,14 @@ namespace TrainOut
             }
             else if(State==Mode.Lost && !primary) home=true;
             else Load(level);
+            sound.Feel(Haptic.Light);
             panelTime=0;
         }
 
         Rect Target(Control button)
         {
+            if(State==Mode.Intro)
+                return button==Control.Primary ? new Rect(-165,138,330,94) : Rect.zero;
             if(State==Mode.Won && !confirm)
                 return button==Control.Primary ? new Rect(-177,123,354,92) : Rect.zero;
 
@@ -161,7 +170,8 @@ namespace TrainOut
                 ui.Zoom=1-.26f*spring;
                 ui.Offset=22+68*spring;
                 Plate();
-                if(confirm || home) Campaign();
+                if(State==Mode.Intro) DrawIntro();
+                else if(confirm || home) Campaign();
                 else if(State==Mode.Paused) Settings(dt);
                 else if(State==Mode.Won) Victory();
                 else Failure();
@@ -169,6 +179,7 @@ namespace TrainOut
             else if(SuggestedTrain!=null) DrawSuggestion();
             else if(State==Mode.Ready) Hint();
             ui.End();
+            if(State==Mode.Intro) RememberIntro();
         }
 
         void Plate()
@@ -390,15 +401,15 @@ namespace TrainOut
                 case 20: text="Garage doors open at zero!"; point=Board.Shutters[0].Area.center; break;
                 case 30: text="Match the key to the lock!"; point=Board.Tracks.Find(t=>t.Key!=0).Exit; break;
                 case Layouts.ZoomLevel: text="Pinch to zoom!"; point=field.BoardBounds.center; break;
-                case Layouts.RewindLevel: text="Tap rewind to pull red back!"; point=Board.Rewind.Button; break;
-                case Layouts.HookLevel: text="Send blue before the hook releases!"; point=Board.Hook.Crossing.Home; break;
+                case Layouts.RewindLevel: text="Tap rewind to pull the train back!"; point=Board.Rewind.Button; break;
+                case Layouts.HookLevel: text="Send the lower train first!"; point=Board.Hook.Crossing.Home; break;
                 case 45: text="Clear the top layer first!"; point=Board.Shutters.Find(s=>s.Top!=null).Area.center; break;
-                case 40: text="Tap blue to bridge the gap!"; point=HintTarget(Board.Ferry.Carrier); break;
-                case 92: text="Tap red so blue breaks the rock!"; point=Board.Pedal.Driver.Home; break;
-                case 93: text="Tap red so blue gets the key!"; point=Board.Pedal.Driver.Home; break;
+                case 40: text="Tap the train with the wagon!"; point=HintTarget(Board.Ferry.Carrier); break;
+                case 92: text="Roll over the pedal to break the rock!"; point=Board.Pedal.Driver.Home; break;
+                case 93: text="Roll over the pedal to get the key!"; point=Board.Pedal.Driver.Home; break;
                 case 99: text="Trigger both pedals!"; point=Board.Pedal.Driver.Home; break;
-                case Layouts.PedalLevel: text="Tap red to trigger the pedal!"; point=Board.Pedal.Driver.Home; break;
-                case Layouts.PortalLevel: text="Purple tunnels are connected!"; point=Board.Passage.Engine.Home; break;
+                case Layouts.PedalLevel: text="Drive over the pedal!"; point=Board.Pedal.Driver.Home; break;
+                case Layouts.PortalLevel: text="Enter one portal, exit the other!"; point=Board.Passage.Engine.Home; break;
                 case Layouts.WideLevel: text="Big trains need more room!"; point=pieces.Find(p=>p.Track.Gauge>1).Home; break;
                 case Layouts.LinkedLevel: text="Linked trains move together!"; point=pieces.Find(p=>p.Partner!=null).Home; break;
                 default: return;

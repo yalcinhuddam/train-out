@@ -182,6 +182,7 @@ namespace TrainOut
             gates.Glow=gates.Burst=1;
             gates.Origin=origin;
             kit.Sound?.Play(cue);
+            kit.Sound?.Feel(cue==Cue.PortalIn ? Haptic.Light : Haptic.Medium);
         }
 
         void FollowThrough(PortalRoute r,View v,bool across,float after)

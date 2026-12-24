@@ -112,7 +112,11 @@ namespace TrainOut
             for(int burst=0;burst<2;burst++)
             {
                 float at=FirstPuff+burst*PuffGap;
-                if(previous<at && t>=at) sound.Play(Cue.VictoryWhistle,speed:burst==0 ? 1.10f : 1.17f);
+                if(previous<at && t>=at)
+                {
+                    sound.Play(Cue.VictoryWhistle,speed:burst==0 ? 1.10f : 1.17f);
+                    sound.Feel(Haptic.Light);
+                }
                 float age=t-at;
                 lift+=WhistleLift(burst,age);
                 for(int j=0;j<3;j++)

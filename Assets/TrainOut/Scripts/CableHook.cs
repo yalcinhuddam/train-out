@@ -181,6 +181,7 @@ namespace TrainOut
             bool wasReleased=Hook.Released;
             Hook.Advance(elapsed,travel);
             Trains[Hook.Owner].Cord.Render();
+            if(!wasReleased && Hook.Released) kit.Sound?.Feel(Haptic.Medium);
             if(!wasReleased && Hook.Released && !Hook.Crossing.Gone)
             {
                 var hit=board.Probe(Hook.Crossing);

@@ -150,6 +150,7 @@ namespace TrainOut.EditorTools
             if(game.Busy || test.Gone || game.Lives!=2 || game.Board.Cleared!=0 ||
                 Mathf.Abs(peak-move.Distance)>.1f || game.PositionOf(test)!=test.Home)
                 throw new InvalidOperationException("Rock collision, single life cost and recoil");
+            CheckBarrierRetry(game,test);
             game.Load(Layouts.IndexOf(10));
             var pieces=game.Board.Pieces;
             var red=pieces.Find(p=>p.Track.Gate==4);
@@ -260,6 +261,15 @@ namespace TrainOut.EditorTools
             Debug.Log("Validation passed • layer visibility, split, pause and input");
         }
 
+        static void CheckBarrierRetry(TrainGame game,Piece train)
+        {
+            game.Launch(train);
+            if(!game.Busy) throw new InvalidOperationException("Barrier retry must animate");
+            for(int n=0;n<480 && game.Busy;n++) game.Step(1/120f);
+            if(game.Busy || train.Gone || game.PositionOf(train)!=train.Home || game.Lives!=2)
+                throw new InvalidOperationException("Barrier retry must recoil without a second penalty");
+        }
+
         public static void CheckKeys(TrainGame game)
         {
             game.Load(Layouts.IndexOf(20));
@@ -275,6 +285,7 @@ namespace TrainOut.EditorTools
             for(int n=0;n<480 && game.Busy;n++) game.Step(1/120f);
             if(game.Busy || game.Lives!=2 || blue.Gone || game.PositionOf(blue)!=blue.Home ||
                 !game.Board.NeedsKey(blue.Track)) throw new InvalidOperationException("Lock recoil or premature unlock");
+            CheckBarrierRetry(game,blue);
 
             game.Load(Layouts.IndexOf(20));
             var pieces=game.Board.Pieces;
@@ -713,6 +724,10 @@ namespace TrainOut.EditorTools
             Require(game.Lives==2 && !yellow.Gone && game.PositionOf(yellow)==yellow.Home && game.CableDeflection==0,"cord blocks and returns");
             Require(Vector3.Distance(RedBend(),restingBend)<.001f,"red bend settles");
             Require(Mathf.Abs(CrossingX()-restingX)<.001f,"red crossing settles");
+            game.Tap(cam.WorldToScreenPoint(Playfield.At(Playfield.PadCentre(yellow))));
+            Require(game.Busy,"controller retries the blocked train");
+            Finish();
+            Require(game.Lives==2 && !yellow.Gone && game.PositionOf(yellow)==yellow.Home,"same cable retry is free");
             CheckCableContacts();
             CheckTowing();
             CheckSway();
@@ -723,8 +738,15 @@ namespace TrainOut.EditorTools
                 Require(all[i].Gone && game.Lives==2,"unblock and retry "+i);
                 if(i==1) Photo(cam,"Cleared");
             }
-            game.Load(1);
-            for(int n=0;n<3;n++) { Tap(game.Board.Pieces[0]); Finish(); }
+            game.Load(5);
+            var blockedTrains=game.Board.Pieces.FindAll(p=>!game.Board.Locked(p) && !game.Board.Probe(p).Clear);
+            Require(blockedTrains.Count>=3,"three distinct blocked trains");
+            Tap(blockedTrains[0]); Finish();
+            Tap(blockedTrains[1]); Finish();
+            game.Pause(); game.Pause();
+            Tap(blockedTrains[0]); Finish();
+            Require(game.Lives==1 && game.State==TrainGame.Mode.Running,"retry after another train and pause");
+            Tap(blockedTrains[2]); Finish();
             Require(game.Lives==0 && game.State==TrainGame.Mode.Lost,"out of lives");
             var hearts=GameObject.Find("Dashboard").GetComponentsInChildren<MeshRenderer>();
             bool Breaking()
@@ -740,6 +762,9 @@ namespace TrainOut.EditorTools
             Require(Breaking(),"last heart splits after game over");
             StepAnimation(game,.32f);
             Require(!Breaking(),"heart settles");
+            game.Load(5);
+            Tap(game.Board.Pieces.Find(p=>!game.Board.Locked(p) && !game.Board.Probe(p).Clear)); Finish();
+            Require(game.Lives==2,"restart restores first collision penalty");
             game.Load(0);
             Tap(game.Board.Pieces[1]); Finish();
             game.Step(game.TotalSeconds+1);
@@ -787,6 +812,9 @@ namespace TrainOut.EditorTools
             Require(blocked!=null,"expected blocked pair");
             game.Launch(blocked); game.Launch(blocked.Partner);
             Require(!game.Busy && game.Lives==2 && !blocked.Gone && !blocked.Partner.Gone,"one charge per blocked pair");
+            game.Step(.5f);
+            game.Launch(blocked.Partner);
+            Require(game.Lives==2,"linked partner retry after cooldown is free");
             game.LoadFixture(Layouts.IndexOf(69),Layouts.Original(Layouts.IndexOf(69)));
             var held=game.Board.Pieces.Find(p=>p.Partner!=null && game.Board.NeedsKey(p.Partner.Track));
             Require(held!=null && !game.Board.Probe(held).Clear,"one locked end");
@@ -1211,18 +1239,33 @@ namespace TrainOut.EditorTools
             Check(engine.Gone && game.Busy && lower.activeInHierarchy && !GameObject.Find("Rail 1"),
                 "only the inlet rail may start winding");
             var roller=GameObject.Find("Rolling rail").GetComponent<MeshRenderer>();
+            MeshRenderer[] Trails()=>Array.FindAll(roller.transform.parent.GetComponentsInChildren<MeshRenderer>(),
+                r=>r.name=="Rail trail" && r.enabled);
             game.Step(.19f);
             Check(roller.enabled && lower.activeInHierarchy,"lower rail waits");
+            var first=Trails();
+            Check(first.Length==1 && first[0].sharedMaterial.shader.isSupported,"only the inlet leaves a trail");
+            float firstTrackZ=first[0].bounds.center.z;
+            var trailState=new MaterialPropertyBlock();
+            first[0].GetPropertyBlock(trailState);
+            float progress=trailState.GetFloat("_Progress");
             float phase=motes.sharedMaterial.GetFloat("_Clock");
             game.Pause();
             game.Step(1);
+            first[0].GetPropertyBlock(trailState);
+            Check(progress>0 && trailState.GetFloat("_Progress")==progress,"trail pauses with the roller");
             Check(lower.activeInHierarchy && motes.sharedMaterial.GetFloat("_Clock")==phase,"paused handoff");
             game.Pause();
             for(int i=0;i<hz*2 && lower.activeInHierarchy;i++) game.Step(1f/hz);
             Check(!lower.activeInHierarchy && game.Busy && roller.enabled &&
                 roller.bounds.size.y>.45f && motes.gameObject.activeInHierarchy,"coil exits lower portal");
+            Check(Trails().Length==0,"inlet trail clears before the outlet begins");
+            game.Step(.19f);
+            var second=Trails();
+            Check(second.Length==1 && second[0].bounds.center.z<firstTrackZ,"outlet trail follows the lower track");
             Finish();
             Check(!roller.enabled && !motes.gameObject.activeInHierarchy,"both portals close");
+            Check(Trails().Length==0,"no lingering trail when the last arch closes");
             Check(game.State==TrainGame.Mode.Won && game.Lives==3 && game.PositionOf(engine)==route.Destination.Exit,
                 "one tap from controller");
 

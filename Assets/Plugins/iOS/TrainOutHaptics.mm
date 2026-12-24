@@ -1,13 +1,14 @@
 #import <UIKit/UIKit.h>
 
-extern "C" void TrainOutImpact(int strong)
+extern "C" void TrainOutImpact(int style)
 {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        UIImpactFeedbackStyle style = strong ? UIImpactFeedbackStyleMedium : UIImpactFeedbackStyleLight;
-        UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:style];
-        [feedback impactOccurred];
-#if !__has_feature(objc_arc)
-        [feedback release];
-#endif
-    });
+    if (style < 0 || style > 4) return;
+    void (^emit)(void) = ^{
+        static UIImpactFeedbackGenerator *generators[5];
+        if (!generators[style])
+            generators[style] = [[UIImpactFeedbackGenerator alloc] initWithStyle:(UIImpactFeedbackStyle)style];
+        [generators[style] impactOccurred];
+    };
+    if ([NSThread isMainThread]) emit();
+    else dispatch_async(dispatch_get_main_queue(), emit);
 }

@@ -19,7 +19,8 @@ namespace TrainOut
         readonly AudioSource[] voices=new AudioSource[12];
         readonly AudioSource music,menu;
         readonly GameObject root;
-        float time,lastExit=-10,lastPulse=-1,duck;
+        readonly ToyHaptics haptics=new ToyHaptics();
+        float time,lastExit=-10,duck;
         bool paused,musicPlaying;
         int streak,voice;
         public bool Audible { get; private set; }
@@ -64,7 +65,7 @@ namespace TrainOut
             System.Array.Clear(next,0,next.Length);
             lastExit=-10;
             time=duck=streak=0;
-            lastPulse=-1;
+            haptics.Cancel();
             paused=false;
         }
 
@@ -91,6 +92,8 @@ namespace TrainOut
         public void Pause(bool pause)
         {
             paused=pause;
+            haptics.Cancel();
+            Feel(Haptic.Light);
             foreach(var v in voices)
                 if(pause) v.Pause(); else v.UnPause();
             Play(Cue.Button);
@@ -101,6 +104,7 @@ namespace TrainOut
             PlayerPrefs.SetInt(MusicKey,Music ? 1 : 0);
             PlayerPrefs.Save();
             Play(Cue.Switch);
+            Feel(Haptic.Light);
         }
         public void Toggle(bool audio)
         {
@@ -119,10 +123,11 @@ namespace TrainOut
             {
                 Haptics=!Haptics;
                 PlayerPrefs.SetInt(HapticKey,Haptics?1:0);
-                if(Haptics) Pulse(false);
+                if(!Haptics) haptics.Cancel();
             }
             PlayerPrefs.Save();
             Play(Cue.Switch);
+            Feel(Haptic.Light);
         }
 
         static float Gain(Cue cue)=>cue switch
@@ -155,12 +160,10 @@ namespace TrainOut
                 streak=time-lastExit<1.55f ? Mathf.Min(streak+1,notes.Length-1) : 0;
                 lastExit=time;
                 pitch=Mathf.Pow(2,notes[streak]/12f);
-                Pulse(false);
             }
             if(cue==Cue.Bump || cue==Cue.Cable)
             {
                 lastExit=-10;
-                Pulse(true);
             }
             if(!Audible || !clips[id]) return;
             if(cue==Cue.Win || cue==Cue.Lose) duck=1.48f;
@@ -177,30 +180,10 @@ namespace TrainOut
             v.Play();
         }
 
-#if UNITY_IOS && !UNITY_EDITOR
-        [System.Runtime.InteropServices.DllImport("__Internal")]
-        static extern void TrainOutImpact(int strong);
-#endif
-        void Pulse(bool strong)
+        public void Feel(Haptic effect)
         {
-            if(!Haptics || (!strong && time-lastPulse<.1f)) return;
-            lastPulse=time;
-#if UNITY_IOS && !UNITY_EDITOR
-            TrainOutImpact(strong?1:0);
-#elif UNITY_ANDROID && !UNITY_EDITOR
-            using var player=new AndroidJavaClass("com.unity3d.player.UnityPlayer");
-            using var activity=player.GetStatic<AndroidJavaObject>("currentActivity");
-            if(activity==null) return;
-            activity.Call("runOnUiThread",new AndroidJavaRunnable(()=>{
-                using var current=new AndroidJavaClass("com.unity3d.player.UnityPlayer");
-                using var a=current.GetStatic<AndroidJavaObject>("currentActivity");
-                if(a==null) return;
-                using var window=a.Call<AndroidJavaObject>("getWindow");
-                using var view=window.Call<AndroidJavaObject>("getDecorView");
-                // Android HapticFeedbackConstants: LONG_PRESS and CLOCK_TICK.
-                view.Call<bool>("performHapticFeedback",strong?0:4);
-            }));
-#endif
+            if(Haptics) haptics.Request(effect);
         }
+        public void FlushHaptics(float dt)=>haptics.Tick(dt);
     }
 }

@@ -6,6 +6,7 @@ namespace TrainOut
     public sealed partial class Playfield
     {
         readonly List<RailRoll> rolls=new List<RailRoll>();
+        Material trailMaterial;
         Track queuedRail;
         public bool RollingRails {get;private set;}
 
@@ -17,7 +18,11 @@ namespace TrainOut
             if(route!=null && track==route.Engine.Track && board.Empty(route.Destination))
                 queuedRail=route.Destination;
             var roll=rolls.Find(r=>!r.Active);
-            if(roll==null) rolls.Add(roll=new RailRoll(kit));
+            if(roll==null)
+            {
+                if(!trailMaterial) trailMaterial=kit.Own(new Material(Resources.Load<Shader>("TrainOut/RailTrail")));
+                rolls.Add(roll=new RailRoll(kit,trailMaterial));
+            }
             roll.Begin(track,portals[track],route?.Engine.Track==track,
                 continuing ? route.Engine.Track.Length*.01f : 0,continuing ? gates.Exit : default);
             RollingRails=true;
@@ -50,10 +55,12 @@ namespace TrainOut
         {
             const float RailHeight=.14f, Core=.095f, Pitch=.185f/(2*Mathf.PI);
             const float CloseTime=.17f, MaxRadius=.38f;
+            const float TrailScale=1.15f;
             const int Sides=12;
             readonly ToyKit kit;
-            readonly Mesh mesh,shadow;
-            readonly MeshRenderer surface,contact;
+            readonly Mesh mesh,shadow,ribbon;
+            readonly MeshRenderer surface,contact,trail;
+            float trailEnd;
             readonly Vector3[] tieVertices,tieNormals;
             readonly int[] tieIndices;
             readonly Color32[] tieColors;
@@ -71,7 +78,7 @@ namespace TrainOut
             int previous;
             public bool Active=>portal!=null;
 
-            public RailRoll(ToyKit kit)
+            public RailRoll(ToyKit kit,Material trailMaterial)
             {
                 this.kit=kit;
                 mesh=kit.NewMesh("Rolling rail");
@@ -80,6 +87,9 @@ namespace TrainOut
                 shadow.MarkDynamic();
                 surface=kit.Draw(null,mesh);
                 contact=kit.Draw(null,shadow,true);
+                ribbon=kit.NewMesh("Rail trail");
+                trail=kit.Draw(null,ribbon);
+                trail.sharedMaterial=trailMaterial;
                 var tie=kit["Sleeper"];
                 tieVertices=tie.vertices;
                 tieNormals=tie.normals;
@@ -115,19 +125,63 @@ namespace TrainOut
                     kit.Enter(contact,outlet,true);
                 }
                 kit.Effect(surface,"_PortalLight",emerging || violetExit ? 1 : 0);
-                Draw(emerging ? -38 : 0);
+                WriteTrail();
+                trail.enabled=false;
+                Draw(Front(0));
+            }
+
+            float Front(float t)
+            {
+                // Lift the first few sleepers gently, keep momentum as
+                // the last turn runs through the portal's clipping plane.
+                float front=(travel+78)*t*(.45f+t*(1.55f-t));
+                return carried>0 ? front-38*(1-t) : front;
+            }
+
+            // Use distance along the rail so the tail follows bends and stays
+            // short even as the roller accelerates. Convert board distances to world units.
+            void WriteTrail()
+            {
+                vertices.Clear();
+                fades.Clear();
+                triangles.Clear();
+                float length=Mathf.Min(travel,portal.RailLength);
+                float tail=TrailScale*Mathf.Min(276f,length*.468f);
+                trailEnd=length+tail;
+                int steps=track.Straight ? 1 : Mathf.Max(4,Mathf.CeilToInt(length/12));
+                for(int i=0;i<=steps;i++)
+                {
+                    float s=length*i/steps;
+                    var centre=Ground(s)+Vector3.up*RailHeight;
+                    var side=Pose(s)*Vector3.forward;
+                    int n=vertices.Count;
+                    for(int sign=-1;sign<=1;sign+=2)
+                    {
+                        vertices.Add(centre+side*(sign*.50f));
+                        fades.Add(new Vector4(sign,100f/tail,s*.01f,(length-s)*.01f));
+                    }
+                    if(n>0)
+                    {
+                        triangles.Add(n-2); triangles.Add(n); triangles.Add(n-1);
+                        triangles.Add(n-1); triangles.Add(n); triangles.Add(n+1);
+                    }
+                }
+                ribbon.Clear();
+                ribbon.SetVertices(vertices);
+                ribbon.SetUVs(0,fades);
+                ribbon.SetTriangles(triangles,0);
             }
 
             public void Advance(float dt,Playfield field)
             {
                 elapsed+=dt;
+                // Let even the longest tail clear the mouth before the arch closes.
+                float front=elapsed<duration ? Front(elapsed/duration)
+                    : Front(1)+Mathf.Max((travel+78)/duration,(trailEnd-Front(1))/CloseTime)*(elapsed-duration);
+                trail.enabled=front>0 && front<trailEnd;
+                if(trail.enabled) kit.Effect(trail,"_Progress",front*.01f);
                 if(elapsed<duration)
                 {
-                    float t=elapsed/duration;
-                    // Lift the first few sleepers gently, keep momentum as
-                    // the last turn runs through the portal's clipping plane.
-                    float front=(travel+78)*t*(.45f+t*(1.55f-t));
-                    if(carried>0) front-=38*(1-t);
                     if(emerging && front>86)
                     {
                         emerging=false;
@@ -143,12 +197,15 @@ namespace TrainOut
                     }
                     return;
                 }
+                if(surface.enabled && (field.queuedRail==null || track!=field.board.Passage.Engine.Track))
+                    kit.Sound?.Feel(Haptic.Light);
                 surface.enabled=contact.enabled=false;
                 float close=(elapsed-duration)/CloseTime;
                 float squeeze=Mathf.Sin(Mathf.PI*Mathf.Clamp01(close/.42f));
                 float size=1-Mathf.SmoothStep(0,1,(close-.32f)/.68f);
                 portal.Root.localScale=new Vector3(1+.09f*squeeze,1,1-.16f*squeeze)*(size*track.Gauge);
                 if(close<1) return;
+                trail.enabled=false;
                 portal.Root.gameObject.SetActive(false);
                 portal.Rolling=false;
                 portal=null;
