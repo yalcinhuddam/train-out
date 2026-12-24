@@ -25,12 +25,13 @@ Shader "TrainOut/Contact"
             half4 frag(V i):SV_Target
             {
                 half2 v=abs(i.data.xy);
-                half d=lerp(length(v),max(v.x,v.y),i.data.w);
-                half a=saturate(1-d*d);
+                half2 q=v*v;
+                half d2=lerp(q.x+q.y,length(q),i.data.w);
+                half a=saturate(1-d2);
                 #if defined(TRAIN_ENTRY)
                 a*=1-smoothstep(-.95,-.36,i.depth);
                 #endif
-                return half4(.135,.085,.065,a*a*i.data.z);
+                return half4(.119,.073,.085,a*a*i.data.z);
             }
             ENDCG
         }

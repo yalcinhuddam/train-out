@@ -19,6 +19,7 @@ namespace TrainOut
         {
             this.root=root;
             Solid=Own(new Material(solid));
+            Solid.SetVector(StackId,SideStack);
             Soft=Own(new Material(soft));
             Entering=Own(new Material(Solid));
             EnteringShadow=Own(new Material(Soft));
@@ -52,7 +53,8 @@ namespace TrainOut
                     for(int j=0;j<n;j++)
                     {
                         float t=Mathf.InverseLerp(.085f,.198f,pos[j].y);
-                        rgb[j]=Color.Lerp(new Color32(99,93,96,0),new Color32(210,213,223,0),t);
+                        float crown=1-Mathf.SmoothStep(0,1,Mathf.Abs(pos[j].z)/.05f);
+                        rgb[j]=Color.Lerp(new Color32(84,78,81,0),new Color32(230,229,236,0),t*(.79f+.21f*crown));
                     }
                 }
                 mesh.vertices=pos; mesh.normals=nor; mesh.colors32=rgb; mesh.triangles=tri;
@@ -62,25 +64,38 @@ namespace TrainOut
                     for(int j=0;j<n;j++)
                     {
                         var p=pos[j];
+                        // Negative part IDs ride the suspension. The nose keeps
+                        // its original enamel finish, including the dark lamp.
+                        int surface=drive[j]>>3;
+                        if(surface!=0)
+                        {
+                            profile[j]=new Vector3(surface==6 ? 1 : 7+surface,p.y,-1);
+                            continue;
+                        }
                         profile[j]=new Vector3(1,p.y,drive[j]);
-                        if(rgb[j].a!=0 || p.y<=.38f || rgb[j].b<=rgb[j].r || rgb[j].r>70) continue;
+                        if(rgb[j].a!=0 || p.y<=.38f || p.y>=.635f || rgb[j].b<=rgb[j].r || rgb[j].r>70) continue;
                         float stripe=Mathf.Abs(p.z)>.24f ? -Mathf.Sign(p.z)*(p.x+.20f) : -p.z;
                         profile[j]=new Vector3(2,stripe-(p.y-.565f),0);
                     }
                     mesh.SetUVs(1,profile);
                 }
-                if(id.StartsWith("Tunnel",StringComparison.Ordinal))
+                if(id=="Sleeper")
                 {
-                    // The exporter marks only the floor and the inner backdrop.
                     var profile=new Vector2[n];
-                    for(int j=0;j<n;j++)
-                        profile[j].x=rgb[j].a==1 ? -1 : rgb[j].r>95 ? 3 : 0;
+                    for(int j=0;j<n;j++) profile[j]=new Vector2(7,pos[j].z);
                     mesh.uv2=profile;
                 }
-                if(id=="Gamepad" || id=="Rail" || id=="Sleeper")
+                if(id=="Gamepad" || id=="Rail")
                 {
                     var profile=new Vector2[n];
-                    Array.Fill(profile,new Vector2(id=="Gamepad"?4:5,0));
+                    if(id=="Rail") Array.Fill(profile,new Vector2(5,0));
+                    else
+                    {
+                        // Identify the entire moving key before a bottom-exit
+                        // pad relocates the other painted part (the sleeve).
+                        for(int j=0;j<n;j++)
+                            profile[j]=new Vector2(4,rgb[j].a>0 && pos[j].z<.15f ? 1 : 0);
+                    }
                     mesh.uv2=profile;
                 }
                 parts.Add(id,mesh);
@@ -124,15 +139,16 @@ namespace TrainOut
             return r;
         }
         // The wheel, eccentric, slider and link share a single Engine mesh.
-        // Local dimensions match the bottom-centre pose in create_models.py.
-        public const float WheelRadius=.185f, CrankRadius=.047f, RodLength=.19f, BoreRise=.112f;
+        // Local dimensions match the upper dead centre pose in create_models.py.
+        public const float WheelRadius=.185f, CrankRadius=.034f, RodLength=.19f, BoreRise=.031f;
         static readonly float RestRun=Mathf.Sqrt(RodLength*RodLength-BoreRise*BoreRise);
         static readonly int WheelId=Shader.PropertyToID("_Wheel"), PistonId=Shader.PropertyToID("_Piston");
         public static void DrivePose(float travel,out Vector4 wheel,out Vector4 piston)
         {
             float angle=-travel*.01f/WheelRadius;
             float c=Mathf.Cos(angle),s=Mathf.Sin(angle);
-            float x=CrankRadius*s,y=CrankRadius*(1-c);
+            // The polished pins start just above the axles in the shared mesh.
+            float x=-CrankRadius*s,y=CrankRadius*(c-1);
             wheel=new Vector4(c,s,x,y);
             // Horizontal crosshead constrained to the bore, fixed length rod.
             float rise=BoreRise-y;
@@ -142,12 +158,35 @@ namespace TrainOut
                 (rise*RestRun-run*BoreRise)*inv,x+run-RestRun,0);
         }
 
-        public void Roll(MeshRenderer engine,float travel)
+        // Blender's stack axis, posed axis, longitudinal and lateral scale.
+        // The steeper view down a straight track foreshortens the neck and
+        // exposes too much of the bore. Pose only that part of the shared mesh.
+        static readonly int StackId=Shader.PropertyToID("_StackPose");
+        const float StackX=.256f;
+        static readonly Vector4 SideStack=new Vector4(StackX,StackX,1,.89f);
+        static readonly Vector4 EndStack=new Vector4(StackX,.368f,.612f,1.078f);
+        static readonly int BodyRockId=Shader.PropertyToID("_BodyRock");
+        internal static Vector3 SteamOutlet(bool vertical,Quaternion rock)
+        {
+            var outlet=new Vector3((vertical ? EndStack : SideStack).y,.931f,0);
+            var pivot=Playfield.View.RearSocket;
+            return pivot+rock*(outlet-pivot);
+        }
+        internal void SetEndStack(MeshRenderer engine)
+        {
+            engine.GetPropertyBlock(props);
+            props.SetVector(StackId,EndStack);
+            engine.SetPropertyBlock(props);
+            props.Clear();
+        }
+
+        public void Roll(MeshRenderer engine,float travel,Quaternion rock)
         {
             DrivePose(travel,out var wheel,out var piston);
             engine.GetPropertyBlock(props);
             props.SetVector(WheelId,wheel);
             props.SetVector(PistonId,piston);
+            props.SetVector(BodyRockId,new Vector4(rock.x,rock.y,rock.z,rock.w));
             engine.SetPropertyBlock(props);
             props.Clear();
         }

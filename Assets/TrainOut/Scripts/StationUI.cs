@@ -7,7 +7,7 @@ namespace TrainOut
     // same top-down, safe-area-centred coordinates on phones and tablets.
     sealed class StationUI
     {
-        public enum Face { Solid, Art, Sign, Red, Ink, Letter, Portrait, Shadow, Sun, Ring, Gloss, Star, LifeFlash }
+        public enum Face { Solid, Art, Sign, Red, Ink, Letter, Portrait, Shadow, Sun, Ring, Gloss, Star, LifeFlash, Hand, Moon }
         const int FontSize=64;
         const string Alphabet=" ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!?:.,'-";
         readonly Font font;
@@ -33,6 +33,7 @@ namespace TrainOut
             renderer.sharedMaterial=material=kit.Own(new Material(Resources.Load<Shader>("TrainOut/StationUI")));
             material.renderQueue=queue;
             material.mainTexture=Resources.Load<Texture2D>("TrainOut/StationArt");
+            if(queue==4000) material.SetTexture("_Hand",Resources.Load<Texture2D>("TrainOut/TapHand"));
             font=Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         }
         public static Rect Safe(Camera cam)=>cam.targetTexture || !Application.isPlaying ? cam.pixelRect : Screen.safeArea;
@@ -90,7 +91,7 @@ namespace TrainOut
                 Vector2 coord;
                 if(face==Face.Letter) coord=i==0 ? glyph.uvTopLeft : i==1 ? glyph.uvTopRight :
                     i==2 ? glyph.uvBottomRight : glyph.uvBottomLeft;
-                else if(face==Face.Portrait) coord=new Vector2(u,1-v);
+                else if(face==Face.Portrait || face==Face.Hand) coord=new Vector2(u,1-v);
                 else coord=new Vector2((src.x+src.width*u)/1774,1-(src.y+src.height*v)/887);
                 uv.Add(new Vector4(2*u-1,2*v-1,coord.x,coord.y));
                 shapes.Add(shape);

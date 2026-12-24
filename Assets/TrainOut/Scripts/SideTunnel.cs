@@ -3,99 +3,117 @@ using UnityEngine;
 
 namespace TrainOut
 {
-    // The fixed side camera permits a direct projection of the approved artwork.
-    // Contours are (row, left edge, right edge) in the original 1824 x 862 image.
-    // The rails, ties, train and cable remain live geometry in the opening.
-    sealed class SideTunnel
+    // The two brickwork islands in TunnelSide are 256x160 (front) and
+    // 112x128 (side). The bore and everything passing through it are live.
+    sealed class TunnelShell
     {
-        const float Scale=.54f;
-        const float ArtworkUnit=.00314f;
-        // The rear edge is at x=159 and the opening starts at x=840.
-        public const float BackLength=(840-159)*ArtworkUnit*Scale*100;
+        public const float BackLength=70;
         readonly Material finish;
-        readonly Mesh left,right;
+        readonly Mesh profile,arch;
 
-        public SideTunnel(ToyKit kit)
+        public TunnelShell(ToyKit kit)
         {
             finish=kit.Own(new Material(Resources.Load<Shader>("TrainOut/TunnelPrint")));
             finish.mainTexture=Resources.Load<Texture2D>("TrainOut/TunnelSide");
-            left=Build(kit,1);
-            right=Build(kit,-1);
+            profile=Build(kit,true);
+            arch=Build(kit,false);
         }
 
-        public void Draw(ToyKit kit,Transform parent,bool facesRight)
+        public void Draw(ToyKit kit,Transform root,Vector2 dir,bool side,bool wide,float rise)
         {
-            var r=kit.Draw(parent,facesRight ? left : right);
-            r.sharedMaterial=finish;
-            // Preserve the original dome and arch proportions at board scale.
-            r.transform.localScale=Vector3.one*Scale;
-        }
-
-        static Mesh Build(ToyKit kit,int sign)
-        {
-            var mesh=kit.NewMesh(sign>0 ? "TunnelLeft" : "TunnelRight");
-            var points=new List<Vector3>();
-            var uv=new List<Vector3>();
-            var indices=new List<int>();
-            const float wall=1.40f,far=.10f;
-            // The end of the rail is the inside edge of the near jamb.
-            void Point(float x,float y,float u,float v,float height)
+            var shell=kit.Draw(root,rise>0 ? Build(kit,true,rise) : side ? profile : arch);
+            shell.sharedMaterial=finish;
+            var shade=new Shadows();
+            if(side)
             {
-                points.Add(new Vector3(840-x,0,sign*(y-589))*ArtworkUnit);
-                uv.Add(new Vector3(u/1824,1-v/862,height-.62f));
+                float sign=Mathf.Sign(dir.x);
+                shell.transform.localScale=new Vector3(1.065f,1,sign*1.06f);
+                shade.Patch(.27f,-sign*.49f,1.42f,.71f,.24f,.46f,-.90f);
+                shade.Patch(.24f,-sign*.54f,1.06f,.25f,.51f,.64f,-.83f);
+                shade.Patch(.02f,-sign*.53f,.42f,.24f,.57f,.44f,-.81f);
+                shade.Patch(.22f,0,1.45f,1.45f,.18f,.36f,-.89f);
+                shade.Patch(.05f,0,.85f,1.10f,.64f,.45f,.28f);
             }
-            void Strip(float height,params (int y,int l,int r)[] rows)
+            else
             {
-                int start=points.Count;
-                foreach(var (y,l,r) in rows)
+                float span=wide ? 1.06f : .63f;
+                float depth=wide ? 1.055f : .79f;
+                shell.transform.localScale=new Vector3(depth,1,span);
+                float baseX=-.73f*depth;
+                shade.Patch(-.12f,0,1.92f*depth,3.02f*span,.174f,.56f,-.90f);
+                // Fade the live steel and sleepers as they recede into the vault.
+                shade.Patch(0,0,1.60f*depth,2.13f*span,.76f,.66f,.27f);
+                shade.Patch(baseX+.10f,0,.58f,2.79f*span,.25f,.88f,-.85f);
+                foreach(float z in new[]{-1.05f,1.05f})
                 {
-                    int n=points.Count;
-                    float v=height<0 && y>510 ? 510+(y-510)*.5f : y;
-                    // Wrap the arch in depth over the cab without warping its silhouette.
-                    float front=920+Mathf.Max(0,280-y)*.85f;
-                    void Column(float x)
-                    {
-                        float depth=height==wall ? Mathf.Lerp(wall,far,Mathf.InverseLerp(front,front+180,x)) : height;
-                        Point(x,y,x,v,depth);
-                    }
-                    Column(l);
-                    Column(Mathf.Clamp(front,l,r));
-                    Column(Mathf.Clamp(front+180,l,r));
-                    Column(r);
-                    if(n==start) continue;
-                    for(int i=n;i<n+3;i++)
-                    {
-                        indices.Add(i-4); indices.Add(i-3); indices.Add(i);
-                        indices.Add(i); indices.Add(i-3); indices.Add(i+1);
-                    }
+                    shade.Patch(baseX,z*span,.24f,.54f*span,.68f,.51f,-.80f);
+                    shade.Patch(baseX+.18f,z*span,.84f,.94f*span,.26f,.44f,-.84f);
                 }
             }
-            // Crown, short projecting roof and front wall.
-            Strip(wall,(23,598,642),(25,570,670),(30,535,701),(40,495,740),
-                (50,466,768),(65,436,800),(80,411,821),(100,376,857),(120,348,885),
-                (140,332,907),(150,319,918),(166,302,933),(170,299,1140),
-                (180,290,1173),(190,282,1191),(200,274,1207),(220,261,1230),
-                (230,257,1239),(246,246,1250));
-            Strip(wall,(163,982,1079),(166,934,1111),(171,923,1139));
-            Strip(wall,(246,246,1100),(250,243,1071),(260,237,1040),(275,228,1010),
-                (300,215,975),(320,206,953),(340,200,935),(360,195,920),
-                (380,187,906),(400,180,894),(420,174,883),(440,170,873),
-                (460,168,864),(480,169,858),(500,163,853),(520,161,848),
-                (540,159,845),(550,159,840),(560,159,841),(580,159,841),
-                (610,162,840),(620,165,840),(640,174,840),(650,181,840),
-                (670,203,839),(680,217,840),(690,235,840),(700,257,840),
-                (710,283,840),(720,319,840),(730,353,840),(740,404,840),
-                (745,435,840),(750,472,840),(755,528,838),(758,568,835),
-                (760,614,830),(762,717,823),(766,744,809),(770,775,795));
-            // The dark interior sits beneath the sleepers. The opposite jamb
-            // is above the floor but behind both the train and the rail heads.
-            Strip(-.03f,(246,838,1101),(250,838,1138),(260,838,1167),(275,838,1187),
-                (300,838,1196),(320,838,1208),(350,838,1222),(390,838,1234),
-                (430,838,1239),(510,838,1239),(655,838,1239));
-            Strip(far,(246,1099,1250),(250,1135,1254),(260,1164,1261),
-                (275,1184,1269),(300,1191,1281),(320,1204,1286),(350,1218,1297),
-                (390,1230,1303),(420,1235,1301),(440,1236,1306),(480,1236,1306));
-            mesh.SetVertices(points);
+            shade.Build(kit,root);
+        }
+
+        static Mesh Build(ToyKit kit,bool side,float rise=0)
+        {
+            var mesh=kit.NewMesh(side ? "Brick vault" : "Brick arch");
+            var vertices=new List<Vector3>();
+            var uv=new List<Vector4>();
+            var indices=new List<int>();
+            // Local X follows the rail into the exit. The roof covers the
+            // locomotive. The back wall and far foot stay under the track.
+            const float lining=-.08f;
+            float wall=rise>0 ? 2.35f : 1.85f;
+            void Strip(float height,params (float y,float l,float r)[] rows)
+            {
+                int first=vertices.Count;
+                foreach(var (y,l,r) in rows)
+                {
+                    int i=vertices.Count;
+                    void Point(float x)
+                    {
+                        // A raised train needs more headroom, but the feet and
+                        // lining still meet the same stationary bank and rails.
+                        float lift=rise*Mathf.InverseLerp(height==wall ? 286 : 206,178,y)/1.06f;
+                        vertices.Add((side ? new Vector3(x-43,0,230-y+lift) :
+                            new Vector3(79-y,0,128-x))*.01f);
+                        float recess=side ? Mathf.InverseLerp(193,224,y) : Mathf.InverseLerp(80,147,y);
+                        uv.Add(new Vector4(x/256,1-y/288,height-.62f,height==lining ? 1+recess : 0));
+                    }
+                    Point(l);
+                    Point(r);
+                    if(i==first) continue;
+                    indices.Add(i-2);indices.Add(i-1);indices.Add(i);
+                    indices.Add(i);indices.Add(i-1);indices.Add(i+1);
+                }
+            }
+            if(side)
+            {
+                Strip(lining,(187,22,50),(195,13,58),(207,10,58),(214,10,58),(226,38,58),(253,40,58));
+                Strip(.075f,(173,24,44),(178,17,47),(186,13,43),(196,10.6f,36),
+                    (206,10.4f,30),(206.7f,14,27));
+                Strip(wall,(165.5f,54,66),(166.6f,46,73),(169,36,79),(171,27,83),
+                    (174,23,87),(178,22,91),(184,28,96),(192,34,101),(202,38.6f,104.5f),
+                    (213,41.5f,106.6f),(226,43,108.5f),(239,43,108.6f),(253,41.7f,107),
+                    (264,39,104.5f),(274,35.5f,100.5f),(280,34.5f,96),(283,35,88),(285,38,77),(285.8f,40,58));
+            }
+            else
+            {
+                Strip(lining,(78,80,176),(88,47,209),(108,31,225),(145.5f,31,225));
+                Strip(wall,(5.7f,118,138),(6.6f,106,150),(9.8f,94,162),(14,81,175),
+                    (20,69,187),(27,57,199),(35,46,210),(45,36,220),(55,27,229),
+                    (67,19,237),(78,14,242),(82.2f,12.5f,243.5f));
+                for(int sign=0;sign<2;sign++)
+                {
+                    float Mirror(float x)=>sign==0 ? x : 256-x;
+                    Strip(wall,(82.2f,Mirror(12.5f),Mirror(128)),(83,Mirror(12),Mirror(103)),
+                        (84.8f,Mirror(11.6f),Mirror(86)),(88,Mirror(10.6f),Mirror(73)),
+                        (94,Mirror(9.3f),Mirror(60)),(100,Mirror(8.1f),Mirror(51.5f)),
+                        (108,Mirror(7.6f),Mirror(43.5f)),(117,Mirror(7),Mirror(39)),
+                        (126,Mirror(7),Mirror(36.5f)),(141,Mirror(7.7f),Mirror(35.5f)),
+                        (151,Mirror(8.5f),Mirror(34.7f)),(154,Mirror(11),Mirror(32)));
+                }
+            }
+            mesh.SetVertices(vertices);
             mesh.SetUVs(0,uv);
             mesh.SetTriangles(indices,0);
             return mesh;

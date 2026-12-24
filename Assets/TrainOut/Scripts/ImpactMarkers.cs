@@ -10,7 +10,7 @@ namespace TrainOut
             public MeshRenderer Icon;
             public Piece Source;
             public bool Crossing;
-            public float Age,Delay;
+            public float Age,Delay,Scale;
         }
         internal const float MarkDuration=.448f;
         const float IconScale=2f;
@@ -51,7 +51,7 @@ namespace TrainOut
             float fade=Mathf.SmoothStep(0,1,(mark.Age-(MarkDuration-.18f))/.18f);
             var t=mark.Icon.transform;
             t.rotation=lens.transform.rotation*Quaternion.AngleAxis(11*Mathf.Sin(age*39)*Mathf.Exp(-6*age),Vector3.forward);
-            t.localScale=Vector3.one*(IconScale*Width(lens)*pop*bounce*(1-.32f*fade));
+            t.localScale=Vector3.one*(mark.Scale*IconScale*Width(lens)*pop*bounce*(1-.32f*fade));
             kit.Effect(mark.Icon,"_Opacity",1-fade);
         }
 
@@ -66,7 +66,7 @@ namespace TrainOut
             }
         }
 
-        void ShowMark(Piece source,bool crossing,Vector2 point,float age,Camera lens)
+        void ShowMark(Piece source,bool crossing,Vector2 point,float age,Camera lens,float scale=1)
         {
             Mark free=null,mark=null;
             foreach(var slot in marks)
@@ -80,6 +80,7 @@ namespace TrainOut
                 mark=free??MakeMark();
                 mark.Delay=crossing ? Mathf.Max(age-.025f,0) : 0;
             }
+            mark.Scale=scale;
             mark.Age=age;
             mark.Source=source;
             mark.Crossing=crossing;

@@ -24,7 +24,15 @@ namespace TrainOut
             81, 82, 83, 84, 85, 86, 87, 88, 89, 90,
             91, 92, 93, 94, 95, 96, 97, 98, 99,100,
         };
-        public const int HintLevel=14, ZoomLevel=25, LinkedLevel=60, WideLevel=80;
+        public const int HintLevel=14, ZoomLevel=25, HookLevel=50, LinkedLevel=60, RewindLevel=70, PortalLevel=80, WideLevel=85, PedalLevel=90;
+#if UNITY_EDITOR
+        public static Puzzle WideFixture()
+        {
+            var layout=new LayoutBuilder(5.4f,180);
+            layout.WideFixture();
+            return layout.Finish();
+        }
+#endif
         public static int LayoutId(int index)=>index>=0 && index<Count ? Order[index]
             : throw new System.ArgumentOutOfRangeException(nameof(index));
         public static int IndexOf(int id)=>System.Array.IndexOf(Order,id);
@@ -33,16 +41,23 @@ namespace TrainOut
         {
             switch(number)
             {
-                case 15: case 17: case 21: case 25: case 33: case 37:
-                case 45: case 49: case 57: case 61: case 69:
-                case 71: case 75: case 77: case 81: case 83: case 91: case 97: return "MEDIUM";
-                case 23: case 35: case 47: case 59: case 73: case 79: case 85: case 89: case 92: case 95: return "HARD";
-                case 29: case 41: case 53: case 65: case 78: case 88: case 93: case 99: case 100: return "SUPER HARD";
+                case 5: case 9: case 10: case 13: case 14: case 16: case 19: case 22: case 26: case 32: case 34: case 37: case 38: case 46: case 47: case 49: case 55: case 56: case 58: case 64: case 67: case 71: case 74: case 75: case 81: case 83: case 86: case 91: case 94: case 95: return "MEDIUM";
+                case 17: case 23: case 28: case 35: case 39: case 43: case 48: case 53: case 57: case 63: case 68: case 73: case 76: case 79: case 84: case 88: case 93: case 96: return "HARD";
+                case 29: case 59: case 65: case 77: case 87: case 97: case 99: case 100: return "SUPER HARD";
                 default: return "";
             }
         }
 
         public static Puzzle Get(int index)
+        {
+            int number=index+1;
+            var campaign=new LayoutBuilder(1,150);
+            if(campaign.Compose(number)) return campaign.Finish();
+            return Original(index);
+        }
+
+        // The editor also exercises older high-density layouts as regression fixtures.
+        public static Puzzle Original(int index)
         {
             int level=LayoutId(index);
             float scale;
@@ -93,10 +108,10 @@ namespace TrainOut
                 case 42: scale=7.3f; seconds=165; break;
                 case 43: scale=10.8f; seconds=150; break;
                 case 44: scale=7.7f; seconds=135; break;
-                case 45: scale=7.5f; seconds=165; break;
+                case 45: scale=1.64f; seconds=150; break;
                 case 46: scale=16f; seconds=180; break;
                 case 47: scale=7.5f; seconds=150; break;
-                case 48: scale=8.3f; seconds=150; break;
+                case 48: scale=1.64f; seconds=150; break;
                 case 49: scale=8.9f; seconds=135; break;
                 case 50: scale=6.9f; seconds=180; break;
                 case 51: scale=6.9f; seconds=180; break;
@@ -128,7 +143,7 @@ namespace TrainOut
                 case 77: scale=8.7f; seconds=180; break;
                 case 78: scale=9.4f; seconds=165; break;
                 case 79: scale=9.8f; seconds=180; break;
-                case 80: scale=5.4f; seconds=180; break;
+                case 80: scale=1.48f; seconds=150; break;
                 case 81: scale=7.1f; seconds=165; break;
                 case 82: scale=8f; seconds=165; break;
                 case 83: scale=9.1f; seconds=165; break;
@@ -138,7 +153,7 @@ namespace TrainOut
                 case 87: scale=9.1f; seconds=165; break;
                 case 88: scale=10.5f; seconds=180; break;
                 case 89: scale=10.1f; seconds=180; break;
-                case 90: scale=7.8f; seconds=150; break;
+                case 90: scale=1.56f; seconds=150; break;
                 case 91: scale=8.6f; seconds=165; break;
                 case 92: scale=9.6f; seconds=180; break;
                 case 93: scale=9.9f; seconds=150; break;
@@ -201,7 +216,7 @@ namespace TrainOut
         // The two calls can be on different tracks. Build the shared
         // lead once both starting positions and exits are known.
         Dictionary<Paint,(Track track,Vector2 home)> ends=null;
-        void Couple(Paint paint,int x,int y)
+        void Couple(Paint paint,int x,int y,int ice=0)
         {
             ends??=new Dictionary<Paint,(Track,Vector2)>();
             if(!ends.TryGetValue(paint,out var first))
@@ -210,7 +225,7 @@ namespace TrainOut
                 return;
             }
             ends.Remove(paint);
-            var a=new Piece(first.track,paint,first.home,Pt(x,y),null,0,.5f,null,0,current);
+            var a=new Piece(first.track,paint,first.home,Pt(x,y),null,ice,.5f,null,0,current);
             var b=new Piece(current,paint,Pt(x,y),first.home,null,0,.5f,null,0,first.track);
             a.Partner=b;
             b.Partner=a;
@@ -372,7 +387,7 @@ namespace TrainOut
                     Rail(158,180,158,97,3); T(Orange,158,139,75,97);
                     Rail(241,180,241,97,3); T(Orange,241,139,324,97);
                     Rail(75,180,75,328);
-                    T(Lime,75,180,158,221,bow:-5,lean:-1.65f); T(Pink,75,263,200,289,viaY:323);
+                    T(Lime,75,180,158,221,bow:-5,lean:-1.65f); T(Pink,75,263,201,360,bow:12);
                     Rail(324,180,324,328);
                     T(Lime,324,180,240,221,bow:-5,lean:-1.65f); T(Pink,324,276,200,231,bow:-5,lean:1.65f);
                     Rail(158,387,158,306); T(Sun,158,387,110,366,ice:3);
@@ -401,18 +416,18 @@ namespace TrainOut
                     break;
                 case 14:
                     Rail(136,110,257,110);
-                    T(Lime,198,110,221,248,ice:2);
+                    T(Lime,198,110,221,248);
                     Rail(137,322,137,156);
                     T(Lime,137,193,94,153);
-                    T(Violet,137,281,98,249,ice:4,bow:-4);
+                    T(Violet,137,281,98,249,bow:-4);
                     Rail(262,322,262,156);
                     T(Lime,262,193,318,153);
-                    T(Orange,262,281,301,249,ice:4,bow:-4);
-                    Rail(54,121,54,452,3);
-                    T(Violet,54,286,159,360,ice:4);
+                    T(Orange,262,281,301,249,bow:-4);
+                    Rail(54,121,54,452);
+                    T(Violet,54,286,159,360);
                     T(Brown,54,369,158,410);
-                    Rail(345,121,345,452,4);
-                    T(Sky,345,286,241,360,ice:5);
+                    Rail(345,121,345,452);
+                    T(Sky,345,286,241,360);
                     T(Brown,345,369,241,410);
                     break;
                 case 15:
@@ -448,14 +463,14 @@ namespace TrainOut
                     break;
                 case 17:
                     Rail(130,147,294,147);
-                    T(Orange,173,147,245,84,ice:9);
-                    T(Pink,251,147,213,173,ice:3,viaY:205);
+                    T(Orange,173,147,245,84);
+                    T(Pink,251,147,213,173,viaY:205);
                     Rail(306,191,87,191);
                     T(Green,126,191,152,98,bow:5,lean:1.65f);
-                    T(Red,291,191,295,239,ice:8,bow:-5);
-                    Rail(286,321,109,321,1);
+                    T(Red,291,191,295,239,bow:-5);
+                    Rail(286,321,109,321);
                     T(Sun,162,321,72,371,viaY:387,bend:.33f); T(Blue,272,321,211,340,viaY:382);
-                    Rail(91,369,297,369,3);
+                    Rail(91,369,297,369);
                     T(Violet,115,369,181,417,bow:5,lean:-1.3f); T(Pink,196,369,251,395,bow:5);
                     Panel(6,87,216,155,81);
                     Rail(134,231,224,231);
@@ -463,11 +478,11 @@ namespace TrainOut
                     break;
                 case 18:
                     Rail(172,259,172,329);
-                    T(Blue,172,259,86,304,ice:4); T(Green,172,300,86,259);
+                    T(Blue,172,259,86,304); T(Green,172,300,86,259);
                     Rail(227,259,227,329);
-                    T(Orange,227,259,313,304,ice:4); T(Green,227,300,313,259);
-                    Rail(87,412,87,359); T(Violet,87,412,142,355,ice:4);
-                    Rail(312,412,312,359); T(Violet,312,412,261,355,ice:3);
+                    T(Orange,227,259,313,304); T(Green,227,300,313,259);
+                    Rail(87,412,87,359); T(Violet,87,412,142,355);
+                    Rail(312,412,312,359); T(Violet,312,412,261,355);
                     Rail(172,412,172,487); T(Red,172,412,116,444);
                     Rail(227,412,227,487); T(Red,227,412,282,466);
                     Rail(198,336,198,461); T(Sun,198,356,248,389,viaY:444);
@@ -551,12 +566,12 @@ namespace TrainOut
                     T(Violet,81,179,211,84,viaY:194,bend:.2f); T(Green,211,179,245,227,ice:2,bow:5);
                     Rail(211,242,79,242);
                     T(Green,112,242,81,326); T(Violet,180,242,113,294,ice:6,bow:4);
-                    Rail(315,249,315,391,5); T(Red,315,249,251,450,viaY:452,bend:.95f);
+                    Rail(315,249,315,391,5); T(Red,315,249,213,466,bow:22);
                     Rail(150,315,275,315,4);
                     T(Red,150,315,204,382,bow:-3); T(Violet,214,315,280,238,bow:4);
-                    Rail(242,368,84,368); T(Green,144,368,183,290,ice:4,viaY:386,bend:.4f);
+                    Rail(242,368,84,368); T(Green,156,368,186,291,ice:4,viaY:380,bend:.25f);
                     Rail(81,430,312,430,gate:2);
-                    T(Violet,81,430,119,346,viaY:442,bend:.42f); T(Green,180,430,262,363,bow:5);
+                    T(Violet,81,430,119,346,viaY:442,bend:.42f); T(Green,180,430,253,361,bow:4);
                     break;
                 case 25:
                     Rail(196,145,196,82);
@@ -640,7 +655,7 @@ namespace TrainOut
                     Rail(78,417,134,463,gate:1);
                     T(Brown,85,424,200,430,bow:-2);
                     Rail(334,413,267,463,gate:1);
-                    T(Brown,305,435,205,387);
+                    T(Brown,305,435,206,370,bow:-21);
                     break;
                 case 28:
                     Rail(53,315,53,405);
@@ -675,7 +690,7 @@ namespace TrainOut
                 case 29:
                     Path(0,0,1,139,321,125,302,125,188,157,171);
                     T(Red,134,193,190,169);
-                    T(Sky,139,321,143,340,ice:1,bow:3);
+                    T(Sky,139,321,143,340,bow:3);
                     Path(0,0,2,162,147,150,88,236,88,236,148,216,164);
                     T(Pink,162,147,214,113,bow:-5);
                     T(Blue,224,90,279,154);
@@ -691,32 +706,32 @@ namespace TrainOut
                     T(Sun,182,454,166,426,bow:5);
                     Path(0,0,0,214,459,235,449,235,385);
                     T(Sun,214,459,286,422);
-                    T(Sky,235,401,273,378,ice:3);
+                    T(Sky,235,401,273,378);
                     Rail(198,333,198,452);
-                    T(Red,198,333,251,456);
+                    T(Red,198,333,259,458,bow:8);
                     break;
                 case 30:
-                    Rail(79,120,79,190,gate:10);
+                    Rail(79,120,79,190);
                     T(Violet,79,120,168,87,bow:5,lean:-1.3f);
                     Rail(94,237,43,237);
                     T(Pink,81,237,188,180,bow:5,lean:1.65f);
                     Rail(207,246,332,246);
                     T(Orange,207,246,256,116);
-                    T(Sky,264,246,283,310,ice:6,bow:3);
+                    T(Sky,264,246,283,310,bow:3);
                     Rail(294,198,294,116);
-                    T(Sky,294,162,360,265,ice:5);
-                    Rail(226,300,117,300,key:1);
-                    T(Sky,139,300,152,222,ice:1);
-                    T(Sky,226,300,186,195,ice:11,bow:-2);
-                    Rail(51,276,51,469,gate:2);
-                    T(Sky,51,276,119,376,ice:8,bow:-4);
+                    T(Sky,294,162,360,265);
+                    Rail(226,300,117,300);
+                    T(Sky,139,300,152,222);
+                    T(Sky,226,300,186,195,bow:-2);
+                    Rail(51,276,51,469);
+                    T(Sky,51,276,119,376,bow:-4);
                     T(Red,51,356,99,398,bow:-5);
-                    T(Sky,51,420,127,330,ice:3,bow:-2);
-                    Rail(332,272,332,472,padlock:1);
+                    T(Sky,51,420,127,330,bow:-2);
+                    Rail(332,272,332,472);
                     T(Red,332,321,207,400);
                     T(Green,332,410,220,349);
                     Rail(177,420,118,476);
-                    T(Sky,147,450,252,447,ice:9);
+                    T(Sky,147,450,252,447);
                     Rail(192,423,250,475);
                     T(Violet,192,423,358,352,bow:-2);
                     break;
@@ -800,22 +815,22 @@ namespace TrainOut
                 case 34:
                     Rail(301,88,92,88,gate:3);
                     T(Pink,155,88,75,117);
-                    T(Sky,208,88,190,200,ice:4);
+                    T(Sky,208,88,190,200);
                     Rail(89,128,267,128,gate:8);
                     T(Violet,165,128,151,259,bow:-2,lean:-0.7f);
                     T(Red,225,128,190,267);
                     Rail(291,178,82,178);
                     T(Sun,110,178,68,259);
-                    T(Green,291,178,319,327);
+                    T(Green,291,178,273,352,bow:-22,lean:-.65f);
                     Rail(263,237,90,237);
                     T(Red,126,237,86,330,bow:-4);
                     T(Green,191,237,144,159);
-                    T(Sky,248,237,116,285,ice:5,bow:-4);
+                    T(Sky,248,237,116,285,bow:-4);
                     Rail(90,319,281,319);
-                    T(Pink,212,319,173,291,bow:-5,lean:1.3f);
+                    T(Pink,157,319,230,347,bow:6);
                     Rail(93,373,279,373);
                     T(Violet,93,373,265,389);
-                    T(Green,167,373,246,296,bow:-2);
+                    T(Green,167,373,202,295,bow:-4);
                     Rail(337,262,312,108,gate:3);
                     T(Violet,337,262,279,390,bow:4);
                     T(Orange,320,157,305,224);
@@ -825,12 +840,12 @@ namespace TrainOut
                     T(Green,142,99,191,169);
                     Rail(224,99,330,99);
                     T(Green,273,99,212,169);
-                    Rail(34,140,34,221);
-                    T(Sun,34,140,4,177,bow:-3);
+                    Rail(66,140,66,221);
+                    T(Sun,66,140,13,172,bow:-3);
                     Rail(366,140,366,221);
                     T(Sun,366,181,283,223);
                     Rail(22,265,156,265);
-                    T(Red,22,265,90,153);
+                    T(Red,22,265,107,149,bow:20);
                     T(Sun,107,265,153,345);
                     Rail(376,265,245,265);
                     T(Red,376,265,305,239,bow:5);
@@ -905,7 +920,7 @@ namespace TrainOut
                     T(Violet,198,319,218,276,bow:5);
                     T(Brown,198,259,218,252,bow:5);
                     Rail(201,354,156,354,key:1);
-                    T(Sky,195,354,176,314,ice:3);
+                    T(Sky,200,354,176,314,ice:3);
                     Rail(236,218,236,375);
                     T(Sky,236,328,215,332,ice:3,bow:-2);
                     Rail(88,335,88,389);
@@ -918,7 +933,7 @@ namespace TrainOut
                     Rail(304,222,304,139);
                     T(Pink,304,215,330,319,bow:-5,lean:-1.3f);
                     Path(0,0,0,69,111,18,180,18,325,56,395);
-                    T(Violet,46,146,14,156,bow:10);
+                    T(Violet,46,146,12,161,bow:10);
                     T(Brown,23,323,119,378);
                     T(Sky,37,365,68,411,ice:4);
                     Path(0,0,0,346,399,387,325,387,193,333,115);
@@ -1182,38 +1197,11 @@ namespace TrainOut
                     T(Sun,168,451,329,373);
                     break;
                 case 45:
-                    Path(7,0,0,84,86,84,178,45,217,45,320);
-                    T(Sun,84,96,15,222);
-                    T(Red,85,158,155,241,bow:4);
-                    T(Blue,45,253,93,289,bow:5);
-                    Path(0,0,0,314,86,314,178,354,217,354,320);
-                    T(Red,314,96,384,222);
-                    T(Blue,313,158,217,214,bow:-5,lean:1.65f);
-                    T(Sky,353,253,306,289,ice:9,bow:5);
-                    Rail(174,260,74,260,padlock:1);
-                    T(Green,174,260,139,224);
-                    T(Lime,112,260,188,349);
-                    Rail(204,260,323,260);
-                    T(Pink,204,260,258,229);
-                    T(Red,290,260,200,355);
-                    Rail(168,320,110,320);
-                    T(Green,168,320,108,408);
-                    Rail(227,320,286,320);
-                    T(Pink,227,320,288,410);
-                    Rail(107,379,166,379);
-                    T(Sky,107,379,76,319,ice:4,bow:-2);
-                    Rail(321,379,230,379);
-                    T(Orange,321,379,377,317);
-                    Rail(60,439,182,439,gate:2);
-                    T(Lime,60,439,138,468);
-                    T(Blue,149,439,130,352);
-                    Rail(341,439,219,439);
-                    T(Red,315,439,209,465);
-                    T(Sky,248,439,270,352,ice:3);
-                    Panel(10,123,86,159,117);
-                    Rail(140,150,260,150,key:1);
-                    T(Violet,140,150,179,100,bow:5);
-                    T(Sun,229,150,207,103,bow:5,lean:1.65f);
+                    Rail(22,260,340,260);
+                    T(Red,251,260,78,382,bow:4);
+                    Rail(187,552,187,103);
+                    T(Blue,187,456,304,166,bow:4);
+                    board.Rewind=new RewindController(board.Pieces[0],board.Pieces[1],Pt(78,260));
                     break;
                 case 46:
                     Path(0,0,0,164,91,124,94,92,129,92,164,103,185);
@@ -1305,42 +1293,14 @@ namespace TrainOut
                     T(Blue,131,433,148,394,bow:3);
                     break;
                 case 48:
-                    Rail(115,184,115,108);
-                    T(Sky,115,132,156,165,ice:11);
-                    T(Green,115,184,159,151,bow:5);
-                    Rail(177,91,177,170);
-                    T(Orange,177,129,78,141);
-                    Rail(234,174,234,96,gate:6);
-                    T(Red,234,122,277,148);
-                    T(Lime,234,174,217,132,bow:5);
-                    Rail(296,81,296,160);
-                    T(Sky,296,117,213,148);
-                    Rail(115,203,270,203,gate:3);
-                    T(Pink,151,203,234,220,bow:-5);
-                    T(Green,244,203,192,259);
-                    Rail(115,311,115,234,padlock:1);
-                    T(Sun,115,268,141,232);
-                    T(Orange,115,311,89,284,bow:5,lean:0.45f);
-                    Rail(166,233,166,310,gate:5);
-                    T(Violet,166,233,135,288);
-                    T(Orange,166,281,146,306,bow:-3);
-                    Rail(218,239,218,294);
-                    T(Blue,218,239,278,269);
-                    Rail(306,297,306,233);
-                    T(Sky,306,297,330,271,ice:9,bow:5);
-                    Rail(140,336,244,336,gate:2);
-                    T(Lime,167,336,192,285);
-                    Rail(270,336,270,387);
-                    T(Sky,270,336,218,362,ice:5);
-                    Rail(115,414,115,364);
-                    T(Sky,115,388,79,335,ice:11);
-                    T(Pink,115,414,192,465);
-                    Rail(166,362,166,465);
-                    T(Blue,166,362,270,414);
-                    T(Sky,166,400,178,449,ice:9,bow:-3);
-                    T(Green,166,440,89,415);
-                    Rail(192,440,270,440,key:1);
-                    T(Sky,192,440,244,420,ice:6,bow:4);
+                    // The safe first hint is the train passing under the raised lead.
+                    Rail(200,573,200,240);
+                    T(Blue,200,473,282,546,bow:4);
+                    Rail(55,413,55,201);
+                    T(Red,55,309,337,366,bow:3);
+                    Rail(16,78,342,78);
+                    T(Sun,200,78,57,24,bow:3);
+                    board.Hook=new CableHook(board.Pieces[2],board.Pieces[1],board.Pieces[0]);
                     break;
                 case 49:
                     Rail(146,108,92,108);
@@ -1412,11 +1372,11 @@ namespace TrainOut
                 case 51:
                     Top(49,80,308,284);
                     Rail(70,106,165,106);
-                    T(Red,74,106,123,154,bow:5);
-                    T(Orange,129,106,168,240);
+                    T(Red,74,106,105,154,bow:5);
+                    T(Orange,129,106,140,248);
                     Rail(330,106,235,106);
-                    T(Red,326,106,277,154,bow:5);
-                    T(Orange,271,106,232,240);
+                    T(Red,326,106,295,154,bow:5);
+                    T(Orange,271,106,260,248);
                     Rail(75,203,165,203);
                     T(Blue,85,203,144,321);
                     Rail(325,203,235,203);
@@ -1447,21 +1407,21 @@ namespace TrainOut
                 case 52:
                     Top(16,83,368,410);
                     Rail(237,109,165,109);
-                    T(Sky,199,109,200,466,ice:3);
+                    T(Sky,199,109,200,466);
                     Rail(49,147,159,147);
                     T(Red,49,147,81,350);
-                    T(Sky,90,147,171,273,ice:4);
-                    T(Sky,124,147,144,172,ice:2,bow:3);
+                    T(Sky,90,147,171,273);
+                    T(Sky,124,147,144,172,bow:3);
                     Rail(351,147,241,147);
                     T(Red,351,147,319,350);
-                    T(Sky,310,147,229,273,ice:4);
-                    T(Sky,276,147,200,195,ice:2,bow:5);
+                    T(Sky,310,147,229,273);
+                    T(Sky,276,147,200,195,bow:5);
                     Rail(125,298,51,298);
                     T(Pink,96,298,88,335,bow:3);
-                    T(Sky,125,298,67,446,ice:4);
+                    T(Sky,125,298,67,446);
                     Rail(275,298,349,298);
                     T(Pink,304,298,312,335,bow:3);
-                    T(Sky,275,298,333,446,ice:4);
+                    T(Sky,275,298,333,446);
                     Below();
                     Rail(55,108,55,202);
                     T(Orange,55,108,156,119,bow:-5,lean:-1.65f);
@@ -1808,10 +1768,10 @@ namespace TrainOut
                     break;
                 case 61:
                     // The blue train's coordinate is the centre of its rear flatcar.
-                    Rail(200,445,200,165);
-                    T(Blue,200,382,273,421,bow:10);
-                    Rail(91,262,280,262);
-                    T(Red,131,262,119,336,bow:10);
+                    Rail(200,441,200,165);
+                    T(Blue,200,377,271,414,bow:10);
+                    Rail(91,268,285,268);
+                    T(Red,136,268,122,337,bow:10);
                     board.Ferry=new RailFerry(board.Pieces[0],board.Pieces[1]);
                     break;
                 case 62:

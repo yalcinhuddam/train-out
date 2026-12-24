@@ -11,6 +11,21 @@ namespace TrainOut.EditorTools
     public static class Studio
     {
         public const string PathToScene="Assets/TrainOut/Scenes/TrainOut.unity";
+
+        [MenuItem("Train Out/Zoom/Reset (1x)")] static void ZoomReset()=>Zoom(1);
+        [MenuItem("Train Out/Zoom/1.5x")] static void ZoomNear()=>Zoom(1.5f);
+        [MenuItem("Train Out/Zoom/2x")] static void ZoomDouble()=>Zoom(2);
+        [MenuItem("Train Out/Zoom/3.5x")] static void ZoomMax()=>Zoom(3.5f);
+
+        static void Zoom(float scale)
+        {
+            var game=UnityEngine.Object.FindAnyObjectByType<TrainGame>();
+            if(!game) return;
+            game.PreviewZoom(scale);
+            EditorApplication.QueuePlayerLoopUpdate();
+            SceneView.RepaintAll();
+        }
+
         // Sample authored poses at the same animation times across playback speeds.
         static void StepAnimation(TrainGame game,float seconds)=>game.Step(seconds/TrainGame.AnimationSpeed);
         [InitializeOnLoadMethod]
@@ -209,7 +224,7 @@ namespace TrainOut.EditorTools
 
         public static void CheckLayers(TrainGame game)
         {
-            game.Load(Layouts.IndexOf(50));
+            game.LoadFixture(Layouts.IndexOf(50),Layouts.Original(Layouts.IndexOf(50)));
             var board=game.Board;
             var panel=board.Shutters.Find(s=>s.Top!=null);
             var deck=GameObject.Find("Blue layer deck");
@@ -312,7 +327,7 @@ namespace TrainOut.EditorTools
             foreach(var sample in new[]{(level:3,index:0,count:1),(level:47,index:12,count:2),(level:60,index:3,count:2)})
             {
                 int slot=Layouts.IndexOf(sample.level);
-                game.Load(slot);
+                game.LoadFixture(slot,Layouts.Original(slot));
                 var train=game.Board.Pieces[sample.index];
                 var move=game.Board.Probe(train);
                 if(move.WireIndex<0) throw new InvalidOperationException("Expected a cable obstruction");
@@ -362,7 +377,7 @@ namespace TrainOut.EditorTools
             Require(game.Board.Pieces[1].Gone && game.Lives==3,"portrait tap");
             // In the full phone view a layout 39 controller is only about
             // 12 x 7 pixels. Probe empty space and both sides of overlaps.
-            game.Load(Layouts.IndexOf(39));
+            game.LoadFixture(Layouts.IndexOf(39),Layouts.Original(Layouts.IndexOf(39)));
             var targets=new List<(Piece piece,Vector2 screen)>();
             foreach(var p in game.Board.Pieces)
             {
@@ -445,6 +460,9 @@ namespace TrainOut.EditorTools
             var engine=blueBody.GetComponent<MeshRenderer>();
             var channels=new List<Vector3>();
             blueBody.GetComponent<MeshFilter>().sharedMesh.GetUVs(1,channels);
+            foreach(int surfaceId in new[]{1,8,9,10,11,12})
+                Require(channels.Exists(v=>v.x==surfaceId && v.z<0),"suspended surface "+surfaceId);
+            Require(channels.Exists(v=>v.x==1 && v.z==0),"fixed chassis");
             for(int part=1;part<=5;part++)
                 Require(channels.Exists(v=>v.z==part),"missing drive part "+part);
             // A full revolution must close, including the two dead centres.
@@ -472,7 +490,7 @@ namespace TrainOut.EditorTools
                     "lead meets controller sleeve");
             }
             var padSurface=bluePad.GetComponent<MeshRenderer>();
-            float peakPress=0;
+            float peakPress=0,minRoll=0,maxRoll=0;
             float time=CableTow.TravelSeconds(blue.Run)-.04f;
             for(int i=0;i<24;i++)
             {
@@ -483,11 +501,24 @@ namespace TrainOut.EditorTools
                 padSurface.GetPropertyBlock(driveBlock);
                 peakPress=Mathf.Max(peakPress,driveBlock.GetFloat("_Button"));
                 engine.GetPropertyBlock(driveBlock);
+                var rock=driveBlock.GetVector("_BodyRock");
+                Require(Mathf.Abs(rock.sqrMagnitude-1)<.0001f,"body rotation stays rigid");
+                minRoll=Mathf.Min(minRoll,rock.x);
+                maxRoll=Mathf.Max(maxRoll,rock.x);
+                if(i==5)
+                {
+                    game.Pause();
+                    game.Step(.37f);
+                    engine.GetPropertyBlock(driveBlock);
+                    Require(driveBlock.GetVector("_BodyRock")==rock,"pause holds body pose");
+                    game.Pause();
+                }
                 ToyKit.DrivePose(Vector2.Distance(blue.Home,game.PositionOf(blue)),out var wheel,out var rod);
                 Require(Vector4.Distance(driveBlock.GetVector("_Wheel"),wheel)<.0001f &&
                         Vector4.Distance(driveBlock.GetVector("_Piston"),rod)<.0001f,"wheel and piston follow rail travel");
             }
             padSurface.GetPropertyBlock(driveBlock);
+            Require(minRoll<-.02f && maxRoll>.02f,$"cab rocks both ways ({minRoll}, {maxRoll})");
             Require(peakPress>.9f && Mathf.Abs(driveBlock.GetFloat("_Button"))<.001f,"controller press and release");
             lead.GetComponent<MeshRenderer>().GetPropertyBlock(driveBlock);
             float sweep=driveBlock.GetFloat("_Sweep");
@@ -714,7 +745,7 @@ namespace TrainOut.EditorTools
             game.Step(game.TotalSeconds+1);
             Require(game.State==TrainGame.Mode.Lost,"timeout");
             Debug.Log("Validation passed • wire, same rail, recoil, pause, clearing, lives and timeout");
-            game.Load(Layouts.IndexOf(46));
+            game.LoadFixture(Layouts.IndexOf(46),Layouts.Original(Layouts.IndexOf(46)));
             var small=game.Board.Pieces.Find(p=>game.Board.Probe(p).Clear);
             Vector2 screen=cam.WorldToScreenPoint(Playfield.At(small.Home));
             game.Navigate(screen,screen,2.5f);
@@ -726,7 +757,7 @@ namespace TrainOut.EditorTools
             Tap(small); Finish();
             Require(small.Gone && game.Lives==3,"zoomed tap");
 
-            game.Load(Layouts.IndexOf(65));
+            game.LoadFixture(Layouts.IndexOf(65),Layouts.Original(Layouts.IndexOf(65)));
             foreach(var train in game.Board.Pieces)
             {
                 if(train.Follower) continue;
@@ -751,12 +782,12 @@ namespace TrainOut.EditorTools
             Finish();
             Require(game.Board.Cleared==6 && game.Lives==3,"simultaneous paired exits");
 
-            game.Load(Layouts.IndexOf(66));
+            game.LoadFixture(Layouts.IndexOf(66),Layouts.Original(Layouts.IndexOf(66)));
             var blocked=game.Board.Pieces.Find(p=>p.Partner!=null && !game.Board.Probe(p).Clear);
             Require(blocked!=null,"expected blocked pair");
             game.Launch(blocked); game.Launch(blocked.Partner);
             Require(!game.Busy && game.Lives==2 && !blocked.Gone && !blocked.Partner.Gone,"one charge per blocked pair");
-            game.Load(Layouts.IndexOf(69));
+            game.LoadFixture(Layouts.IndexOf(69),Layouts.Original(Layouts.IndexOf(69)));
             var held=game.Board.Pieces.Find(p=>p.Partner!=null && game.Board.NeedsKey(p.Partner.Track));
             Require(held!=null && !game.Board.Probe(held).Clear,"one locked end");
             game.Launch(held);
@@ -787,7 +818,12 @@ namespace TrainOut.EditorTools
             CheckKeys(game);
             CheckLayers(game);
             CheckWideEngine(game);
+            CheckPortal(game);
+            CheckPedal(game);
+            CampaignChecks.Verify(game);
             CheckFerry(game);
+            CheckHook(game);
+            CheckRewind(game);
             for(int l=0;l<Layouts.Count;l++)
             {
                 game.Load(l);
@@ -808,11 +844,11 @@ namespace TrainOut.EditorTools
                     {
                         InFrame(piece.Home);
                         InFrame(piece.Track.Exit);
-                        if(piece.Partner==null) InFrame(Playfield.PadCentre(piece));
+                        if(piece.HasController) InFrame(Playfield.PadCentre(piece));
                         if(b.Hidden(piece.Track)) continue;
                         Vector2 engineScreen=cam.WorldToScreenPoint(Playfield.At(piece.Home));
                         Require(game.PickTarget(engineScreen,out _)==piece,"engine selection "+(l+1));
-                        if(piece.Partner!=null) continue;
+                        if(!piece.HasController) continue;
                         Vector2 padScreen=cam.WorldToScreenPoint(Playfield.At(Playfield.PadCentre(piece)));
                         Require(game.PickTarget(padScreen,out _)==piece,"controller selection "+(l+1));
                     }
@@ -834,13 +870,22 @@ namespace TrainOut.EditorTools
                 string solution="";
                 while(!b.Won)
                 {
-                    var next=b.Pieces.Find(p=> !p.Gone && b.Probe(p).Clear);
+                    if(b.Rewind?.NeedsRewind==true && !b.Hidden(b.Rewind.Engine.Track))
+                    {
+                        game.Tap(cam.WorldToScreenPoint(Playfield.At(b.Rewind.Button)));
+                        Finish();
+                        Require(b.Rewind.Parked,"rewind to bay");
+                        solution+=" rewind";
+                        continue;
+                    }
+                    var next=b.Pieces.Find(b.SafeMove);
+                    bool returning=next!=null && next.Circuit?.Driver==next && next.Circuit.TriggersReturn(b.Probe(next));
                     Require(next!=null,"Stuck "+l+" after "+solution);
                     if(l+1>=Layouts.HintLevel)
                     {
                         game.Tap(game.HintButton);
                         var hinted=game.SuggestedTrain;
-                        Require(hinted!=null && !hinted.Gone && !hinted.Follower && b.Probe(hinted).Clear,
+                        Require(hinted!=null && b.SafeMove(hinted),
                             $"unsafe hint on level {l+1} after {solution}");
                     }
                     solution+=" "+(b.Pieces.IndexOf(next)+1);
@@ -884,8 +929,11 @@ namespace TrainOut.EditorTools
                     if(b.Ferry?.Carrier==next)
                     {
                         Require(b.Ferry.Docked && !next.Gone && game.PositionOf(next)==b.Ferry.Centre &&
-                            !b.Probe(next).Clear && b.Probe(b.Ferry.Crossing).Clear,"flatcar locked across the gap");
+                            !b.Probe(next).Clear && b.Probe(b.Ferry.Crossing).Barrier!=b.Ferry.Crossing.Track,
+                            "flatcar locked across the gap");
                     }
+                    else if(returning)
+                        Require(!next.Gone && next.Circuit.Receiver.Gone && game.Lives==3,"safe pedal return");
                     else Require(next.Gone,"tap clears "+solution);
                 }
                 game.Fit();
@@ -899,6 +947,111 @@ namespace TrainOut.EditorTools
             cam.ResetAspect();
             game.Load(0);
         }
+        public static void CheckRewind(TrainGame game)
+        {
+            var cam=game.GetComponent<Camera>();
+            void Check(bool ok,string rule)
+            {
+                if(!ok) throw new InvalidOperationException("Rewind • "+rule);
+            }
+            void Tap(Vector2 p)=>game.Tap(cam.WorldToScreenPoint(Playfield.At(p)));
+            void Finish()
+            {
+                for(int i=0;i<600 && game.Busy;i++) game.Step(1/60f);
+                Check(!game.Busy,"move timed out");
+            }
+            game.Load(Layouts.RewindLevel-1);
+            var r=game.Board.Rewind;
+            Check(r!=null && r.NeedsRewind && game.Board.Probe(r.Crossing).Obstacle==r.Engine &&
+                game.Board.Probe(r.Engine).Obstacle==r.Crossing,"interlocking cables");
+            game.Tap(game.HintButton);
+            Check(game.SuggestedTrain==r.Engine,"first hint");
+            Tap(r.Engine.Home);
+            Finish();
+            Check(game.Lives==2 && r.NeedsRewind,"forward tap must recoil");
+            Tap(r.Crossing.Home);
+            Finish();
+            Check(game.Lives==1 && r.NeedsRewind,"blue is blocked before rewind");
+            Tap(r.Button);
+            game.Step(.5f);
+            var midway=game.PositionOf(r.Engine);
+            Check(r.Moving && midway.x<r.Origin.x && midway.x>r.Bay.x,"partial rewind");
+            game.Pause();
+            game.Step(1);
+            Check(r.Moving && game.PositionOf(r.Engine)==midway,"pause");
+            game.Pause();
+            Tap(r.Button);
+            Finish();
+            Check(r.Parked && r.Engine.Home==r.Bay && game.Lives==1 &&
+                !game.Board.Probe(r.Engine).Clear && game.Board.Probe(r.Crossing).Clear,"parked state");
+            Tap(r.Button);
+            Check(!game.Busy,"single rewind");
+            game.Tap(game.HintButton);
+            Check(game.SuggestedTrain==r.Crossing,"blue hint");
+            Tap(r.Crossing.Home);
+            Finish();
+            Tap(r.Button);
+            Finish();
+            Check(game.Board.Won && game.Lives==1,"forward key after crossing");
+            game.Load(Layouts.RewindLevel-1);
+            r=game.Board.Rewind;
+            Check(r.NeedsRewind && r.Engine.Home==r.Origin && game.Lives==3,"reset");
+            Tap(r.Button);
+            Tap(r.Crossing.Home);
+            Finish();
+            Check(r.Crossing.Gone && !r.Engine.Gone && game.Lives==3,"queue blue during rewind");
+            Tap(r.Bay);
+            Finish();
+            Check(game.Board.Won && game.Lives==3,"perfect solution");
+        }
+
+        public static void CheckHook(TrainGame game)
+        {
+            var cam=game.GetComponent<Camera>();
+            void Check(bool pass,string rule)
+            {
+                if(!pass) throw new InvalidOperationException("Cable hook • "+rule);
+            }
+            void Tap(Vector2 p)=>game.Tap(cam.WorldToScreenPoint(Playfield.At(p)));
+            void Finish()
+            {
+                for(int i=0;i<600 && game.Busy;i++) game.Step(1/60f);
+                Check(!game.Busy,"move timed out");
+            }
+            game.Load(Layouts.HookLevel-1);
+            var hook=game.Board.Hook;
+            Check(hook!=null && !hook.Released && game.Board.Probe(hook.Crossing).Clear,"raised cable");
+            game.Tap(game.HintButton);
+            Check(game.SuggestedTrain==hook.Crossing,"safe first hint");
+            Tap(Playfield.PadCentre(hook.Carrier));
+            game.Step(.16f);
+            game.Pause();
+            game.Step(.7f);
+            Check(!hook.Released,"pause during release");
+            game.Pause();
+            Finish();
+            var hit=game.Board.Probe(hook.Crossing);
+            Check(hook.Released && hit.Obstacle==hook.Owner && hit.WireIndex>=0 && game.Lives==3,"cable must block without taking a life");
+            game.Tap(game.HintButton);
+            Check(game.SuggestedTrain==hook.Owner,"clear the fallen lead");
+            Tap(hook.Crossing.Home);
+            Finish();
+            Check(game.Lives==2 && !hook.Crossing.Gone && game.PositionOf(hook.Crossing)==hook.Crossing.Home,"one life on recoil");
+            Tap(hook.Owner.Home);
+            Tap(hook.Crossing.Home);
+            Finish();
+            Check(game.Board.Won && game.Lives==2,"recovery");
+
+            game.Load(Layouts.HookLevel-1);
+            hook=game.Board.Hook;
+            Check(!hook.Released && game.Lives==3,"reset");
+            Tap(hook.Crossing.Home);
+            Tap(hook.Carrier.Home);
+            Tap(hook.Owner.Home);
+            Finish();
+            Check(game.Board.Won && game.Lives==3,"rapid blue-first solution");
+        }
+
         public static void CheckFerry(TrainGame game)
         {
             var cam=game.GetComponent<Camera>();
@@ -941,13 +1094,178 @@ namespace TrainOut.EditorTools
             Tap(Playfield.PadCentre(ferry.Crossing));
             Tap(ferry.Crossing.Home);
             Check(game.MovingCount==1,"serialize rapid taps");
+            // The sprung cab may lean, but the axles must stay level all the
+            // way from the left bank through the right-hand arch.
+            var crossing=ferry.Crossing;
+            var carriage=GameObject.Find((game.Board.Pieces.IndexOf(crossing)+1)+" "+crossing.Paint)
+                .transform.Find("Carriage");
+            var start=carriage.position;
+            float crossingTime=0;
+            float travelTime=CableTow.TravelSeconds(crossing.Run);
+            bool reachedArch=false;
+            for(int i=0;i<600 && game.Busy && !crossing.Gone;i++)
+            {
+                game.Step(1/60f);
+                var delta=carriage.position-start;
+                Check(Mathf.Abs(delta.y)+Mathf.Abs(delta.z)<.0001f,"crossing chassis stays level");
+                // A queued train waits for docking. Once launched it must
+                // follow the normal travel curve, even over the joints.
+                if(!reachedArch && (delta.x>0 || crossingTime>0))
+                {
+                    crossingTime+=TrainGame.AnimationSpeed/60f;
+                    float expected=crossing.Run*CableTow.ClearProgress(crossingTime/travelTime);
+                    Check(Mathf.Abs(Mathf.Min(delta.x*100,crossing.Run)-expected)<.02f,
+                        "crossing keeps normal pace");
+                }
+                reachedArch|=delta.x>=crossing.Run*.01f;
+            }
+            Check(reachedArch,"crossing reaches the arch");
             Finish();
             Check(game.Board.Won && game.Lives==3 && game.State==TrainGame.Mode.Won,"automatic departure");
         }
 
+        public static void CheckPedal(TrainGame game,int hz=60)
+        {
+            var cam=game.GetComponent<Camera>();
+            void Check(bool ok,string rule)
+            {
+                if(!ok) throw new InvalidOperationException("Pedal • "+rule);
+            }
+            void Tap(Vector2 point)=>game.Tap(cam.WorldToScreenPoint(Playfield.At(point)));
+            foreach(bool pad in new[]{false,true})
+            {
+                game.Load(Layouts.PedalLevel-1);
+                var b=game.Board;
+                var p=b.Pedal;
+                Check(p!=null && b.Pieces.Count==2 && !p.Powered,"reset");
+                Tap(p.Centre);
+                Tap(p.Receiver.Home);
+                Check(!game.Busy && game.Lives==3 && b.Locked(p.Receiver),"passive trigger");
+                game.Tap(game.HintButton);
+                Check(game.SuggestedTrain==p.Driver,"hint");
+                Tap(pad ? Playfield.PadCentre(p.Driver) : p.Driver.Home);
+                Check(game.MovingCount==1 && b.Probe(p.Driver).Clear,"start");
+                bool compressed=false,paused=false,together=false;
+                float last=0;
+                for(int i=0;i<hz*8 && game.Busy;i++)
+                {
+                    game.Step(1f/hz);
+                    Check(p.Signal>=last && (p.Signal==0 || p.Press==1),"signal order");
+                    last=p.Signal;
+                    if(p.Press>0 && p.Press<1) compressed=true;
+                    if(!p.Powered) Check(game.PositionOf(p.Receiver)==p.Receiver.Home,"early launch");
+                    if(!paused && p.Signal>.25f && p.Signal<.8f)
+                    {
+                        Tap(p.Receiver.Home);
+                        Check(game.MovingCount==1,"tap during transmission");
+                        game.Pause();
+                        game.Step(.5f);
+                        Check(last==p.Signal && game.State==TrainGame.Mode.Paused,"pause");
+                        game.Pause();
+                        paused=true;
+                    }
+                    if(game.MovingCount==2 && game.PositionOf(p.Driver)!=p.Driver.Track.Exit &&
+                        game.PositionOf(p.Receiver)!=p.Receiver.Home) together=true;
+                }
+                Check(compressed && paused && together && p.Powered,"wheel, light and overlapping runs");
+                Check(b.Won && game.State==TrainGame.Mode.Won && game.Lives==3,"one-tap completion");
+            }
+            Debug.Log("Validation passed • pedal at "+hz+" Hz, engine and controller");
+        }
+
+        public static void CheckPortal(TrainGame game,int hz=60)
+        {
+            const int index=Layouts.PortalLevel-1;
+            var cam=game.GetComponent<Camera>();
+            void Check(bool ok,string rule)
+            {
+                if(!ok) throw new InvalidOperationException("Portal • "+rule);
+            }
+            void Tap(Vector2 point)=>game.Tap(cam.WorldToScreenPoint(Playfield.At(point)));
+            void Finish()
+            {
+                for(int i=0;i<hz*10 && game.Busy;i++) game.Step(1f/hz);
+                Check(!game.Busy,"motion did not finish");
+            }
+            game.Load(index);
+            var route=game.Board.Passage;
+            Check(route!=null && game.Board.Pieces.Count==1,"intro");
+            var engine=route.Engine;
+            Check(Mathf.Abs(game.Board.Probe(engine).Distance-route.Length)<.01f,"full path");
+            Tap(route.Destination.Start);
+            Check(!game.Busy,"portal should not accept taps");
+            Tap(Playfield.PadCentre(engine));
+            for(int i=0;i<hz*3 && game.PositionOf(engine).y!=route.Destination.Start.y;i++)
+                game.Step(1f/hz);
+            Vector2 here=game.PositionOf(engine);
+            Check(here.y==route.Destination.Start.y && !engine.Gone && !game.Board.Won,"second track");
+            game.Pause();
+            game.Step(.55f);
+            Check(game.PositionOf(engine)==here,"pause");
+            game.Pause();
+
+            var lower=GameObject.Find("Rail 2");
+            var motes=GameObject.Find("Portal outlet/Portal motes").GetComponent<MeshRenderer>();
+            Check(motes.sharedMaterial.shader.isSupported,"particle shader");
+            for(int i=0;i<hz*5 && !engine.Gone;i++) game.Step(1f/hz);
+            Check(engine.Gone && game.Busy && lower.activeInHierarchy && !GameObject.Find("Rail 1"),
+                "only the inlet rail may start winding");
+            var roller=GameObject.Find("Rolling rail").GetComponent<MeshRenderer>();
+            game.Step(.19f);
+            Check(roller.enabled && lower.activeInHierarchy,"lower rail waits");
+            float phase=motes.sharedMaterial.GetFloat("_Clock");
+            game.Pause();
+            game.Step(1);
+            Check(lower.activeInHierarchy && motes.sharedMaterial.GetFloat("_Clock")==phase,"paused handoff");
+            game.Pause();
+            for(int i=0;i<hz*2 && lower.activeInHierarchy;i++) game.Step(1f/hz);
+            Check(!lower.activeInHierarchy && game.Busy && roller.enabled &&
+                roller.bounds.size.y>.45f && motes.gameObject.activeInHierarchy,"coil exits lower portal");
+            Finish();
+            Check(!roller.enabled && !motes.gameObject.activeInHierarchy,"both portals close");
+            Check(game.State==TrainGame.Mode.Won && game.Lives==3 && game.PositionOf(engine)==route.Destination.Exit,
+                "one tap from controller");
+
+            foreach(bool cable in new[]{false,true})
+            {
+                var board=Layouts.Get(index);
+                route=board.Passage;
+                engine=route.Engine;
+                var rail=route.Destination;
+                var at=rail.Exit-Vector2.right*145;
+                if(cable)
+                {
+                    at+=Vector2.down*120;
+                    rail=new Track(new List<Vector2>{at,at+Vector2.right*145},0,0,0,null);
+                    board.Tracks.Add(rail);
+                }
+                var block=new Piece(rail,Paint.Blue,at,at+new Vector2(38,cable ? 246 : 145),null,0,.5f,3,0);
+                board.Pieces.Add(block);
+                var hit=board.Probe(engine);
+                Check(hit.Obstacle==block && hit.Distance>route.Transfer && (hit.WireIndex>=0)==cable,$"second rail obstacle {cable} distance {hit.Distance} wire {hit.WireIndex}");
+                game.LoadFixture(index,board);
+                Tap(engine.Home);
+                bool emerged=false;
+                for(int i=0;i<hz*10 && game.Busy;i++)
+                {
+                    game.Step(1f/hz);
+                    var pos=game.PositionOf(engine);
+                    emerged|=pos.y==route.Destination.Start.y && pos.x>route.Destination.Start.x+60;
+                }
+                Check(emerged && !game.Busy && !engine.Gone && game.PositionOf(engine)==engine.Home &&
+                    game.Lives==2 && board.Cleared==0,"return and single life");
+                Tap(block.Home);
+                Finish();
+                Check(block.Gone && !board.Empty(route.Destination),"keep destination rail");
+                Tap(engine.Home);
+                Finish();
+                Check(game.State==TrainGame.Mode.Won && game.Lives==2,"retry");
+            }
+        }
+
         public static void CheckWideEngine(TrainGame game)
         {
-            game.Load(Layouts.WideLevel-1);
+            game.LoadFixture(Layouts.WideLevel-1,Layouts.WideFixture());
             var board=game.Board;
             var engine=board.Pieces.Find(p=>p.Track.Gauge>1);
             var hit=board.Probe(engine);
@@ -999,9 +1317,32 @@ namespace TrainOut.EditorTools
                 Record("Key",level+1,board.Tracks.Exists(t=>t.Key>0));
                 Record("Lock",level+1,board.Tracks.Exists(t=>t.Lock>0));
                 Record("Layer",level+1,board.Shutters.Exists(s=>s.Top!=null));
+                Record("Hook",level+1,board.Hook!=null);
+                Record("Rewind",level+1,board.Rewind!=null);
+                if(board.Rewind!=null)
+                {
+                    if(level+1==Layouts.RewindLevel && pieces.Exists(p=>board.Probe(p).Clear))
+                        throw new InvalidOperationException("Rewind is optional");
+                    board.Rewind.Begin();
+                    board.Rewind.Advance(2);
+                }
                 Record("Pair",level+1,pieces.Exists(p=>p.Partner!=null));
+                Record("Portal",level+1,board.Passage!=null);
+                Record("Pedal",level+1,board.Pedal!=null);
                 Record("Wide",level+1,board.Tracks.Exists(t=>t.Gauge>1));
                 int count=pieces.Count;
+                // A hook can introduce a new obstacle after an exit. Check
+                // every subset, including the yellow-first recovery route.
+                if(board.Hook!=null && board.Shutters.Count==0 && !pieces.Exists(p=>p.Partner!=null))
+                {
+                    for(int mask=0;mask<(1<<count)-1;mask++)
+                    {
+                        for(int i=0;i<count;i++) pieces[i].Gone=(mask&(1<<i))!=0;
+                        if(!pieces.Exists(p=>!p.Gone && board.Probe(p).Clear))
+                            throw new InvalidOperationException("Hook dead end after removals "+mask);
+                    }
+                    continue;
+                }
                 if(level>=24)
                 {
                     // Certificate for large boards. Include even future obstacles
@@ -1013,13 +1354,13 @@ namespace TrainOut.EditorTools
                     {
                         if(p==q || q.Partner!=null || p.Follower ||
                            p.Track.Cover?.Top?.Contains(q)==true || q.Track.Cover?.Top?.Contains(p)==true) continue;
-                        foreach(var point in p.Wire)
+                        foreach(var point in p.RestWire)
                             if(Vector2.Distance(point,q.Outlet)<50)
                                 throw new InvalidOperationException($"Covered socket on level {level+1}, train {pieces.IndexOf(p)+1}");
                     }
                     while(!board.Won)
                     {
-                        var next=pieces.Find(p=>!p.Gone && board.Probe(p).Clear);
+                        var next=pieces.Find(board.SafeMove);
                         if(next==null) throw new InvalidOperationException($"No safe order on level {level+1}");
                         if(board.Ferry?.Carrier==next)
                         {
@@ -1030,6 +1371,21 @@ namespace TrainOut.EditorTools
                             // Validate the second move with the same state transition as gameplay.
                             board.Ferry.Dock();
                             continue;
+                        }
+                        if(next.Circuit!=null && !next.Circuit.Receiver.Gone)
+                        {
+                            var trigger=next.Circuit;
+                            var plan=board.Probe(next);
+                            var tow=new CableTow(next,plan,null);
+                            for(int i=0;i<240 && !trigger.Powered;i++)
+                            {
+                                tow.AdvanceTo((i+1)/60f);
+                                trigger.Advance(tow);
+                            }
+                            if(!trigger.Powered || !board.Probe(trigger.Receiver).Clear)
+                                throw new InvalidOperationException("Blocked pedal receiver on "+(level+1));
+                            trigger.Receiver.Gone=true;
+                            if(!plan.Clear) continue;
                         }
                         next.Gone=true;
                         if(board.Ferry?.Crossing==next) board.Ferry.Carrier.Gone=true;
@@ -1071,7 +1427,7 @@ namespace TrainOut.EditorTools
                 }
             }
             foreach(var (name,expected) in new[]{("Ice",7),("Curves",9),("Rock",12),("Garage",20),
-                ("Key",30),("Lock",30),("Layer",45),("Pair",60),("Wide",Layouts.WideLevel)})
+                ("Key",30),("Lock",30),("Layer",45),("Hook",Layouts.HookLevel),("Pair",60),("Rewind",Layouts.RewindLevel),("Portal",Layouts.PortalLevel),("Wide",Layouts.WideLevel),("Pedal",Layouts.PedalLevel)})
                 if(!first.TryGetValue(name,out int actual) || actual!=expected)
                     throw new InvalidOperationException($"{name} first appears on {actual}, expected {expected}");
             Debug.Log($"Validation passed • {tested} reachable unfinished states on 1–24 and safe orders for 25–{Layouts.Count}, no dead ends");
@@ -1208,7 +1564,7 @@ namespace TrainOut.EditorTools
                     var dense=new CableImpact(p,hit,speed);
                     var sparse=new CableImpact(p,hit,speed);
                     float max=0, recoil=0, rebound=0;
-                    var axis=p.Track.Direction(p.Start+hit.Distance);
+                    var axis=p.Track.Direction(Mathf.Min(p.Track.Length,p.Start+hit.Distance));
                     for(int tick=1;tick<=216;tick++)
                     {
                         float t=tick/240f;

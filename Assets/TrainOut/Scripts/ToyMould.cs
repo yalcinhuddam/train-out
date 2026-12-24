@@ -12,15 +12,17 @@ namespace TrainOut
 
         // Rounded moulding with a rolled edge and a gently crowned front.
         public void Panel(float x,float z,float width,float height,float depth,
-                          float radius,float bevel,Color32 paint,bool gloss=false)
+                          float radius,float bevel,Color32 paint,bool gloss=false,float wall=0)
         {
             int steps=width==height ? 16 : 5;
             int ring=4*(steps+1);
             int start=vertices.Count;
             float dx=width*.5f-radius,dz=height*.5f-radius;
-            for(int row=0;row<=5;row++)
+            // Raised keys extend the outer bevel down to the housing.
+            int firstRow=wall>0 ? -1 : 0;
+            for(int row=firstRow;row<=5;row++)
             {
-                float angle=row*Mathf.PI*.1f;
+                float angle=Mathf.Max(0,row)*Mathf.PI*.1f;
                 float edge=Mathf.Cos(angle),front=Mathf.Sin(angle);
                 float r=radius-bevel*(1-edge);
                 for(int i=0;i<ring;i++)
@@ -30,22 +32,27 @@ namespace TrainOut
                     float u=Mathf.Cos(a),v=Mathf.Sin(a);
                     float px=(corner==0 || corner==3 ? dx:-dx)+u*r;
                     float pz=(corner<2 ? dz:-dz)+v*r;
-                    float y=depth-bevel*(1-front);
+                    float y=depth-bevel*(1-front)-(row<0 ? wall : 0);
                     float slope=pz/height;
                     vertices.Add(new Vector3(x+px,y,z+pz));
                     normals.Add(new Vector3(u*edge,front,v*edge+front*slope*.48f).normalized);
                     Color color=(Color)paint*((.65f+.35f*front)*(1+.35f*slope));
+                    if(wall>0)
+                    {
+                        // Keep the enamel saturated along the vertical side.
+                        color=Color.Lerp(row<0 ? (Color)paint*.82f : paint,color,front);
+                    }
                     if(gloss && row==4)
                         color=Color.Lerp(color,Color.white,Mathf.Max(0,v)*(.55f-.44f*px/width));
                     color.a=0;
                     colors.Add(color);
-                    if(row==0) continue;
-                    int b=start+row*ring, j=b+i, k=b+(i+1)%ring;
+                    if(row==firstRow) continue;
+                    int b=start+(row-firstRow)*ring, j=b+i, k=b+(i+1)%ring;
                     triangles.Add(j-ring); triangles.Add(j); triangles.Add(k-ring);
                     triangles.Add(k-ring); triangles.Add(j); triangles.Add(k);
                 }
             }
-            int last=start+5*ring;
+            int last=start+(5-firstRow)*ring;
             for(int i=1;i<ring-1;i++)
             {
                 triangles.Add(last); triangles.Add(last+i+1); triangles.Add(last+i);
@@ -103,6 +110,31 @@ namespace TrainOut
                 Section(p,tangent,0);
                 if(!loop && i==n-1)
                     for(int j=1;j<=4;j++) Section(p,tangent,j*Mathf.PI/8);
+            }
+        }
+
+        // Wind a wire around local Y. The pedal compresses only the pitch.
+        public void Spring(float radius,float pitch,float wire,int turns,Color32 paint)
+        {
+            const int sides=12, steps=32;
+            for(int j=0;j<=turns*steps;j++)
+            {
+                float t=(float)j/steps, angle=t*2*Mathf.PI;
+                var radial=new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle));
+                var centre=radius*radial+Vector3.up*(pitch*t);
+                int start=vertices.Count;
+                for(int i=0;i<sides;i++)
+                {
+                    float a=i*2*Mathf.PI/sides;
+                    var normal=radial*Mathf.Cos(a)+Vector3.up*Mathf.Sin(a);
+                    vertices.Add(centre+wire*normal);
+                    normals.Add(normal);
+                    colors.Add(paint);
+                    if(j==0) continue;
+                    int x=start+i,y=start+(i+1)%sides;
+                    triangles.Add(x-sides); triangles.Add(y-sides); triangles.Add(x);
+                    triangles.Add(x); triangles.Add(y-sides); triangles.Add(y);
+                }
             }
         }
 

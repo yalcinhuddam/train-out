@@ -6,15 +6,20 @@ namespace TrainOut
     public sealed partial class Playfield
     {
         readonly List<RailRoll> rolls=new List<RailRoll>();
+        Track queuedRail;
         public bool RollingRails {get;private set;}
 
         // The last controller is already inside. Other tracks can still play,
         // and a Sync from another exit must not hide this arch mid-roll.
-        internal void StartRoll(Track track)
+        internal void StartRoll(Track track,bool continuing=false)
         {
+            var route=board.Passage;
+            if(route!=null && track==route.Engine.Track && board.Empty(route.Destination))
+                queuedRail=route.Destination;
             var roll=rolls.Find(r=>!r.Active);
             if(roll==null) rolls.Add(roll=new RailRoll(kit));
-            roll.Begin(track,portals[track]);
+            roll.Begin(track,portals[track],route?.Engine.Track==track,
+                continuing ? route.Engine.Track.Length*.01f : 0,continuing ? gates.Exit : default);
             RollingRails=true;
         }
 
@@ -26,6 +31,16 @@ namespace TrainOut
             {
                 if(roll.Active) roll.Advance(dt,this);
                 RollingRails|=roll.Active;
+            }
+            // Keep the downstream track intact until the inlet has actually
+            // closed. Reuse the finished roller before exposing an idle frame.
+            if(queuedRail!=null && !portals[board.Passage.Engine.Track].Rolling)
+            {
+                var next=queuedRail;
+                queuedRail=null;
+                Paths[next].gameObject.SetActive(false);
+                StartRoll(next,true);
+                gates.Glow=1;
             }
         }
 
@@ -51,6 +66,8 @@ namespace TrainOut
             Track track;
             Portal portal;
             float elapsed,duration,travel,units,baseZ,dustAt;
+            float carried;
+            bool emerging;
             int previous;
             public bool Active=>portal!=null;
 
@@ -75,10 +92,12 @@ namespace TrainOut
                 }
             }
 
-            public void Begin(Track path,Portal exit)
+            public void Begin(Track path,Portal exit,bool violetExit,float wound,Vector4 outlet)
             {
                 track=path;
                 portal=exit;
+                carried=wound;
+                emerging=carried>0;
                 portal.Rolling=true;
                 elapsed=0;
                 dustAt=.05f;
@@ -90,7 +109,13 @@ namespace TrainOut
                 surface.sharedMaterial=kit.Solid;
                 contact.sharedMaterial=kit.Soft;
                 surface.enabled=contact.enabled=true;
-                Draw(0);
+                if(emerging)
+                {
+                    kit.Enter(surface,outlet,false);
+                    kit.Enter(contact,outlet,true);
+                }
+                kit.Effect(surface,"_PortalLight",emerging || violetExit ? 1 : 0);
+                Draw(emerging ? -38 : 0);
             }
 
             public void Advance(float dt,Playfield field)
@@ -102,8 +127,16 @@ namespace TrainOut
                     // Lift the first few sleepers gently, keep momentum as
                     // the last turn runs through the portal's clipping plane.
                     float front=(travel+78)*t*(.45f+t*(1.55f-t));
+                    if(carried>0) front-=38*(1-t);
+                    if(emerging && front>86)
+                    {
+                        emerging=false;
+                        surface.sharedMaterial=kit.Solid;
+                        contact.sharedMaterial=kit.Soft;
+                        kit.Effect(surface,"_PortalLight",0);
+                    }
                     Draw(front);
-                    if(elapsed>=dustAt && front<travel-45)
+                    if(elapsed>=dustAt && front>=0 && front<travel-45)
                     {
                         field.Dust(Ground(front),2);
                         dustAt=elapsed+.11f;
@@ -123,12 +156,13 @@ namespace TrainOut
 
             Vector3 Ground(float s)
             {
+                if(s<0) return At(track.Start+track.Direction(0)*s)+Vector3.forward*baseZ;
                 var p=s>travel ? portal.Centre+track.Direction(track.Length)*(s-travel) :
                     s>track.Length ? track.Exit+track.Direction(track.Length)*(s-track.Length) : track.At(s);
                 return At(p)+Vector3.forward*baseZ;
             }
 
-            Quaternion Pose(float s)=>Heading(track.Direction(Mathf.Min(s,track.Length)));
+            Quaternion Pose(float s)=>Heading(track.Direction(Mathf.Clamp(s,0,track.Length)));
 
             void Draw(float front)
             {
@@ -149,9 +183,11 @@ namespace TrainOut
                 // Archimedean spiral measured along the two rail heads.
                 // Pack excess track into the core so even long routes fit.
                 float wound=front*units;
-                float total=travel*units;
+                float total=travel*units+carried;
                 float capacity=(MaxRadius*MaxRadius-Core*Core)/(2*Pitch);
-                float woundLength=Mathf.Min(wound,total);
+                // Feed the existing coil through the paired mouths. Keep the
+                // lower ties fixed on their own track until the roll reaches them.
+                float woundLength=Mathf.Min(wound+carried,total);
                 // Keep growing even on long routes. Reserve the last part of
                 // the radius for the run up to the mouth of the tunnel.
                 float packed=Mathf.Lerp(Mathf.Min(woundLength,capacity),
@@ -193,13 +229,15 @@ namespace TrainOut
                     }
                 }
                 float len=length*units;
-                int intervals=track.Straight ? Mathf.Max(3,Mathf.RoundToInt((len-.2f)/.37f)) : Mathf.CeilToInt(length/34);
-                float spacing=track.Straight ? (len-.32f)/intervals : len/intervals;
+                int intervals=track.Straight ? Mathf.Max(3,Mathf.RoundToInt((len-.2f)/.38f)) : Mathf.CeilToInt(length/34);
+                float spacing=track.Straight ? (len-.455f)/intervals : len/intervals;
                 int count=track.Straight?intervals+1:intervals;
-                for(int i=0;i<count;i++)
+                int previousTies=carried>0 ? Mathf.CeilToInt(Mathf.Min(carried,capacity+.4f)/spacing) : 0;
+                for(int i=-previousTies;i<count;i++)
                 {
-                    float x=(track.Straight ? .10f : 0)+spacing*i;
+                    float x=(track.Straight ? .235f : 0)+spacing*i;
                     float back=wound-x;
+                    if(i<0 && back<=0) continue;
                     if(back>0)
                     {
                         float r2=radius*radius-2*Pitch*back;
@@ -258,11 +296,12 @@ namespace TrainOut
                 int start=vertices.Count;
                 for(int side=0;side<2;side++)
                 {
-                    var axis=centre+across*((side==0?-.19f:.19f)*(1+.24f*bend));
+                    float halfWidth=track.Vertical ? .165f : .19f;
+                    var axis=centre+across*((side==0?-halfWidth:halfWidth)*(1+.24f*bend));
                     for(int i=0;i<Sides;i++)
                     {
                         var v=circle[i];
-                        vertices.Add(axis+(up*(.0575f*v.x)+across*(.065f*v.y))*(cap*(1+.2f*bend)));
+                        vertices.Add(axis+(up*(.0575f*v.x)+across*(.05f*v.y))*(cap*(1+.2f*bend)));
                         var n=up*v.x+across*v.y;
                         normals.Add(n);
                         colors.Add(Color32.Lerp(new Color32(99,93,96,0),new Color32(210,213,223,0),.5f+.5f*n.y));

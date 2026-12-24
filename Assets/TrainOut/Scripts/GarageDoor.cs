@@ -39,7 +39,7 @@ namespace TrainOut
             foreach(var piece in board.Pieces)
             {
                 if(board.Hidden(piece.Track)) continue;
-                foreach(var p in piece.Wire)
+                foreach(var p in piece.RestWire)
                 {
                     if(p.x<area.xMin-12*unit || p.x>area.xMax+12*unit || p.y>area.yMin) continue;
                     float clearance=(area.center.y-p.y)*.01f/unit;

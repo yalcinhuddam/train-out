@@ -5,6 +5,7 @@ Shader "TrainOut/StationUI"
         _MainTex ("Station art", 2D) = "white" {}
         _FontTex ("Lettering", 2D) = "white" {}
         _Portrait ("Locomotive", 2D) = "black" {}
+        _Hand ("Tap glove", 2D) = "white" {}
     }
     SubShader
     {
@@ -18,7 +19,7 @@ Shader "TrainOut/StationUI"
             #pragma fragment frag
             #pragma target 3.0
             #include "UnityCG.cginc"
-            sampler2D _MainTex, _FontTex, _Portrait;
+            sampler2D _MainTex, _FontTex, _Portrait, _Hand;
             struct V
             {
                 float4 pos:SV_POSITION;
@@ -69,6 +70,8 @@ Shader "TrainOut/StationUI"
                 }
                 else if(mode==5) { c.a*=tex2D(_FontTex,tex).a; return c; }
                 else if(mode==6) return c*tex2D(_Portrait,tex);
+                else if(mode==13) return c*tex2D(_Hand,tex);
+                else if(mode==14) c.a*=smoothstep(10,11,length(p-float2(6,-5)));
                 else if(mode==7) // soft shadow
                 {
                     float d=max(0,box(p,size-2*r,min(size.y-2*r,30)));

@@ -41,7 +41,7 @@ namespace TrainOut
             return t*(start+t*((3-2*start-ExitSlope)-(2-start-ExitSlope)*t));
         }
 
-        public CableTow(Piece piece,Move move,CableImpact obstacle,float startDistance=0,bool docking=false)
+        public CableTow(Piece piece,Move move,CableImpact obstacle,float startDistance=0,bool docking=false,float pace=1)
         {
             this.startDistance=Distance=startDistance;
             Docking=docking;
@@ -51,7 +51,8 @@ namespace TrainOut
             float distance=move.Distance-startDistance;
             if(piece.Partner!=null)
                 distance=Mathf.Max(piece.Run,piece.Partner.Run)*(move.Distance/piece.Run);
-            TravelTime=TravelSeconds(distance);
+            TravelTime=TravelSeconds(distance)*pace;
+            if(piece.Passage!=null) TravelTime*=1.65f;
             Points=(Vector2[])piece.Wire.Clone();
             last=Points.Length-1;
             // Longer leads swing a little more slowly. A short nudge should
@@ -66,6 +67,7 @@ namespace TrainOut
             }
             else if(move.Barrier!=null) Duration=.36f+Mathf.Min(.55f,distance/1200);
             else Duration=impact!=null?CableImpact.Duration:.36f;
+            if(piece.Passage!=null && !move.Clear) Duration+=distance/690f;
         }
 
         // Another train can clear the barrier during the approach.
@@ -130,13 +132,18 @@ namespace TrainOut
             float after=seconds-TravelTime;
             if(impact!=null)
             {
+                if(train.Passage!=null)
+                {
+                    const float release=CableImpact.PressTime+CableImpact.Hold;
+                    if(after>release) after=release+(after-release)*(CableImpact.Duration-release)/(Duration-release);
+                }
                 impact.AdvanceTo(after);
                 return impact.TrainTravel;
             }
             if(plan.Barrier!=null)
                 return Mathf.SmoothStep(plan.Distance,0,Mathf.InverseLerp(.075f,Duration-.045f,after));
             float kick=Mathf.Sin(Mathf.Clamp01(after/.19f)*Mathf.PI);
-            return (plan.Distance+kick*8)*(1-Mathf.SmoothStep(0,1,(after-.072f)/.245f));
+            return (plan.Distance+kick*8)*(1-Mathf.SmoothStep(0,1,(after-.072f)/(Duration-.115f)));
         }
 
         internal static float Lift(float t)

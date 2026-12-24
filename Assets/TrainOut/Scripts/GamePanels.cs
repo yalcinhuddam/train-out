@@ -29,7 +29,7 @@ namespace TrainOut
         {
             if(portrait) portrait.targetTexture=null;
             portrait=null;
-            resultTrack=null;
+            resultTrack=approach=null;
             model=null;
             System.Array.Clear(steam,0,steam.Length);
             ui=null;
@@ -158,7 +158,6 @@ namespace TrainOut
             {
                 float t=Mathf.Clamp01(panelTime/.4f);
                 float spring=Mathf.Exp(-5*t)*Mathf.Cos(9*t)*(1-t);
-                if(State==Mode.Won && !confirm) Confetti(false);
                 ui.Zoom=1-.26f*spring;
                 ui.Offset=22+68*spring;
                 Plate();
@@ -166,12 +165,6 @@ namespace TrainOut
                 else if(State==Mode.Paused) Settings(dt);
                 else if(State==Mode.Won) Victory();
                 else Failure();
-                if(State==Mode.Won && !confirm)
-                {
-                    ui.Zoom=1;
-                    ui.Offset=0;
-                    Confetti(true);
-                }
             }
             else if(SuggestedTrain!=null) DrawSuggestion();
             else if(State==Mode.Ready) Hint();
@@ -273,14 +266,19 @@ namespace TrainOut
         void Victory()
         {
             ui.Quad(0,-68,388,388,new Color(1,.82f,.13f,.63f),0,Face.Sun,panelTime*.31f);
+            // Keep the paper behind the title, locomotive and next-level button.
+            const int opening=220,perWhistle=60;
+            Confetti(arrivalTime,opening,0);
+            for(int burst=0;burst<2;burst++)
+                Confetti(arrivalTime-FirstPuff-burst*PuffGap,perWhistle,opening+burst*perWhistle);
             Sign(new Rect(948,185,322,90));
             ui.Shadow(0,31,219,33,18);
-            ui.Portrait(portrait.targetTexture,-56,380);
             for(int side=-1;side<=1;side+=2)
             {
                 float k=1+.19f*Mathf.Sin(panelTime*5+side);
                 ui.Art(side*134,-92-side*26,36*k,40*k,new Rect(957,380,36,41),0,Face.Star);
             }
+            ui.Portrait(portrait.targetTexture,-56,380);
             Button(Control.Primary,Next,level+1==Layouts.Count ? "Play Again" : null);
         }
         void Failure()
@@ -302,28 +300,27 @@ namespace TrainOut
 
         static readonly Color[] Paper={new Color32(0,190,255,255),new Color32(255,192,0,255),
             new Color32(251,57,76,255),new Color32(111,214,0,255),new Color32(19,198,142,255)};
-        void Confetti(bool front)
+        void Confetti(float elapsed,int count,int start)
         {
-            if(panelTime>2.45f) return;
-            for(int i=0;i<70;i++)
+            if(elapsed<0 || elapsed>=PaperLife) return;
+            for(int i=start;i<start+count;i++)
             {
-                if((i%4<2)!=front) continue;
-                float t=panelTime-(i%7)*.015f;
+                float t=elapsed-(i*53%103)*(start==0 ? .0024f : .001f);
                 if(t<0) continue;
                 int side=i%2==0 ? 1 : -1;
-                float x=side*(177-t*(i*79%304-20)+10*Mathf.Sin(11*t+i));
-                float y=-125-(454+i*101%390)*t+428*t*t;
-                float visible=front ? Mathf.Max(Mathf.InverseLerp(154,180,Mathf.Abs(x)),Mathf.InverseLerp(-246,-295,y)) : 1;
-                if(visible<=0) continue;
+                float x=side*(188-i*47%35-t*(i*79%329-21)+13*Mathf.Sin(9*t+i));
+                float y=(start==0 ? -88 : 50)+i*67%89-(506+i*101%397)*t+440*t*t;
+                if(y < -ui.Height*.5f-100 || y>ui.Height*.5f+36) continue;
+
                 float angle=t*(5+i%13)+i;
-                int strips=i%13==0 ? 15 : 1;
+                int strips=i%17==0 ? 13 : 1;
+                var color=Paper[i%Paper.Length];
+                color.a=Mathf.Clamp01(t*15)*Mathf.Clamp01((PaperLife-elapsed)*4);
                 for(int j=0;j<strips;j++)
                 {
-                    var color=Paper[i%Paper.Length];
-                    color.a=visible*Mathf.Clamp01((2.45f-t)*3);
                     float bend=j*.44f+angle*.5f;
-                    ui.Quad(x+6*Mathf.Sin(bend),y+j*3.2f,4+6*Mathf.Abs(Mathf.Cos(bend)),strips>1 ? 7 : 14,
-                        color,2.4f,Face.Gloss,strips>1 ? -.68f*Mathf.Cos(bend) : angle);
+                    ui.Quad(x+6*Mathf.Sin(bend),y+j*3.2f,3+6*Mathf.Abs(Mathf.Cos(bend)),strips>1 ? 7 : 9+i%7,
+                        color,2,Face.Gloss,strips>1 ? -.68f*Mathf.Cos(bend) : angle);
                 }
             }
         }
@@ -337,6 +334,41 @@ namespace TrainOut
             ui.Alpha=Mathf.Clamp01(hintRemaining*4);
             ui.Quad(centre.x,centre.y,size+3,size+3,StationUI.Ink,5,Face.Ring);
             ui.Quad(centre.x,centre.y,size,size,new Color32(255,211,55,255),3.5f,Face.Ring);
+        }
+
+        void TapCue(Vector2 target,float phase,float size=83,float tilt=0)
+        {
+            // Keep the fingertip anchored during contact, even when the
+            // sprite is mirrored toward the middle of the safe area.
+            float side=target.x>0 && level+1!=40 ? -1 : 1;
+            float down=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.12f,.34f,phase));
+            float up=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.43f,.73f,phase));
+            float lift=1-down+up;
+            float bob=lift*Mathf.Sin(phase*2*Mathf.PI);
+            float angle=side*(tilt+.08f*lift);
+            float span=size*(.89f+.11f*lift+.02f*bob);
+            float travel=.78f+tilt;
+            var tip=target+new Vector2(side*Mathf.Cos(travel),Mathf.Sin(travel))*(7+lift*16+2*bob);
+            float dx=side*.42f*span,dy=.449f*span;
+            float x=tip.x+Mathf.Cos(angle)*dx-Mathf.Sin(angle)*dy;
+            float y=tip.y+Mathf.Sin(angle)*dx+Mathf.Cos(angle)*dy;
+
+            // The impact and the first frame of the expanding ripple coincide.
+            float t=Mathf.InverseLerp(.34f,.78f,phase);
+            if(t>0 && t<1)
+            {
+                float diameter=23+69*(1-(1-t)*(1-t));
+                ui.Quad(tip.x,tip.y,diameter,diameter,new Color(.04f,.65f,1,1-t),3,Face.Ring);
+                for(int i=-1;i<=1;i++)
+                {
+                    float a=-Mathf.PI*.75f+i*.72f;
+                    var ray=new Vector2(side*Mathf.Cos(a),Mathf.Sin(a));
+                    var pos=tip+ray*(16+14*t);
+                    ui.Quad(pos.x,pos.y,11,4,new Color(1,.66f,.02f,1-t*t),2,Face.Gloss,side*a);
+                }
+            }
+            ui.Quad(x,y+3+4*lift,side*span,span,new Color(.05f,.10f,.25f,.17f),0,Face.Hand,angle);
+            ui.Quad(x,y,side*span,span,Color.white,0,Face.Hand,angle);
         }
 
         void Hint()
@@ -358,8 +390,15 @@ namespace TrainOut
                 case 20: text="Garage doors open at zero!"; point=Board.Shutters[0].Area.center; break;
                 case 30: text="Match the key to the lock!"; point=Board.Tracks.Find(t=>t.Key!=0).Exit; break;
                 case Layouts.ZoomLevel: text="Pinch to zoom!"; point=field.BoardBounds.center; break;
+                case Layouts.RewindLevel: text="Tap rewind to pull red back!"; point=Board.Rewind.Button; break;
+                case Layouts.HookLevel: text="Send blue before the hook releases!"; point=Board.Hook.Crossing.Home; break;
                 case 45: text="Clear the top layer first!"; point=Board.Shutters.Find(s=>s.Top!=null).Area.center; break;
                 case 40: text="Tap blue to bridge the gap!"; point=HintTarget(Board.Ferry.Carrier); break;
+                case 92: text="Tap red so blue breaks the rock!"; point=Board.Pedal.Driver.Home; break;
+                case 93: text="Tap red so blue gets the key!"; point=Board.Pedal.Driver.Home; break;
+                case 99: text="Trigger both pedals!"; point=Board.Pedal.Driver.Home; break;
+                case Layouts.PedalLevel: text="Tap red to trigger the pedal!"; point=Board.Pedal.Driver.Home; break;
+                case Layouts.PortalLevel: text="Purple tunnels are connected!"; point=Board.Passage.Engine.Home; break;
                 case Layouts.WideLevel: text="Big trains need more room!"; point=pieces.Find(p=>p.Track.Gauge>1).Home; break;
                 case Layouts.LinkedLevel: text="Linked trains move together!"; point=pieces.Find(p=>p.Partner!=null).Home; break;
                 default: return;
@@ -378,18 +417,33 @@ namespace TrainOut
                 Ring(centre+spread,16);
                 Ring(centre-spread,16);
             }
-            else
+            else if(level+1 is 7 or 9 or 12 or 20 or 30 or 45 or Layouts.WideLevel)
             {
+                // These highlights explain a feature, not a tappable target.
                 Ring(centre,38+phase*26);
                 Ring(centre,49+phase*26);
             }
+            else if(level+1==6)
+            {
+                TapCue(centre,phase,70);
+                TapCue(ui.Local(lens.WorldToScreenPoint(Playfield.At(pieces[5].Home))),phase,70);
+            }
+            else if(level+1==99)
+            {
+                TapCue(centre,phase,72);
+                TapCue(ui.Local(lens.WorldToScreenPoint(Playfield.At(Board.Pedals[1].Driver.Home))),
+                    Mathf.Repeat(phase+.5f,1),72);
+            }
+            // Keep the cuff clear of the flatcar, hook controller and rewind track.
+            else if(level+1 is 40 or Layouts.HookLevel) TapCue(centre,phase,81,-.53f);
+            else if(level+1 is Layouts.HintLevel or Layouts.RewindLevel) TapCue(centre,phase,78,.48f);
+            else TapCue(centre,phase);
             float y=ui.Height*.5f-Mathf.Clamp(ui.Height*.17f,66,149)+3*Mathf.Sin(phase*Mathf.PI*2);
             float bottom=ui.Local(lens.WorldToScreenPoint(Playfield.At(field.BoardBounds.max))).y;
             float room=ui.Height*.5f-bottom;
             if(level==0 && room>=115)
             {
                 y=Mathf.Max(bottom+64,y);
-                ui.Art(centre.x,centre.y-69-phase*6,54,34,new Rect(303,271,54,34),0,Face.Red);
                 ui.Shadow(0,y+6,379,77,9);
                 ui.Art(0,y,404,89,new Rect(19,694,404,89),44);
                 ui.Art(-132,y-51,56,20,new Rect(61,678,56,20),0,Face.Red);

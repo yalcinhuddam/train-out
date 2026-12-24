@@ -8,13 +8,14 @@ namespace TrainOut
     {
         readonly struct Mouth
         {
-            readonly Vector2 centre,axis,side;
+            readonly Vector2 centre,axis,side,portal;
             readonly float offset,clearance;
             public readonly Vector2 Approach;
-            public Mouth(Piece train,Vector2 portal)
+            public Mouth(Piece train,Vector2 portal,float socketOffset=8)
             {
                 axis=train.Track.Direction(train.Track.Length);
-                centre=portal+Vector2.up*8;
+                this.portal=portal;
+                centre=portal+Vector2.up*socketOffset;
                 offset=Vector2.Dot(portal-train.Track.Exit,axis);
                 // Allow for the projected roof, the rounded turn and the controller.
                 clearance=train.Track.Straight ? 106 : 120;
@@ -46,7 +47,7 @@ namespace TrainOut
             {
                 // A winding track can cross the exit plane long before entry.
                 if(left>=165) return 0;
-                float depth=Vector2.Dot(socket-(centre-Vector2.up*8),axis);
+                float depth=Vector2.Dot(socket-portal,axis);
                 if(depth>=0) socket=centre-axis;
                 return Mathf.SmoothStep(0,1,(depth+130)/55);
             }
@@ -106,8 +107,9 @@ namespace TrainOut
 
         public CableGuide(Piece p,Vector2 entrance,Vector2 partnerEntrance,RailFerry ferry=null)
         {
-            this.ferry=ferry;
-            first=new Mouth(p,entrance);
+            this.ferry=p==ferry?.Carrier || p==ferry?.Crossing ? ferry : null;
+            // Keep the lead on the raised socket line as it disappears into the side arch.
+            first=ferry?.Crossing==p ? new Mouth(p,entrance,-RailFerry.DeckRise) : new Mouth(p,entrance);
             paired=p.Partner!=null;
             if(paired) second=new Mouth(p.Partner,partnerEntrance);
             samples=new Vector2[p.Wire.Length];

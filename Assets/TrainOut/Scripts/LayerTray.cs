@@ -105,7 +105,7 @@ namespace TrainOut
                 foreach(var point in p.Track.Points) Include(point,80);
                 if(p.Follower) continue;
                 if(p.Partner==null) Include(PadCentre(p),98);
-                foreach(var point in p.Wire) Include(point,62);
+                foreach(var point in p.RestWire) Include(point,62);
             }
             return new LayerTray(kit,area,lower);
         }

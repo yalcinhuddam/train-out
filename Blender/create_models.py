@@ -96,17 +96,39 @@ def soft(name,loc,dims,c,roundness=.42,cap=.52,rot=(0,0,0),segments=32,bands=14)
     ob.select_set(True)
     bpy.context.view_layer.objects.active=ob
     return finish(name,loc,c,rot=rot)
-def stack(x,base):
-    soft('chimney',(x,0,base+8),(22,22,26),paint,1,.32)
-    bpy.ops.mesh.primitive_torus_add(major_radius=9.5,minor_radius=2.7,major_segments=32,minor_segments=10)
-    finish('rolled lip',(x,0,base+21),paint)
-    disc('chimney well',(x,0,base+20.5),7.4,1,paint,.3)
+def stack(x):
+    # Turn the neck, rolled lip and recessed bore as one continuous profile.
+    # The neck starts below the boiler skin, including in the end-on pose.
+    profile=[(8.6,54),(8.6,68),(8.6,75),(8.6,79.8),(8.65,81.45),(9.0,82.1),
+             (10.35,82.8),(11.25,83.6),(11.75,84.6),(11.9,85.4),(11.9,89.2),
+             (11.68,90.55),(11.0,91.85),(10.25,92.55),(9.15,93.0),
+             (7.3,93.0),(6.5,92.9),(5.95,92.4),(5.5,91.6),
+             (5.3,90.5),(5.3,85.2),(5.0,84.6)]
+    n=48
+    verts=[(r*cos(2*pi*i/n),r*sin(2*pi*i/n),h) for r,h in profile for i in range(n)]
+    faces=[]
+    for j in range(len(profile)-1):
+        for i in range(n):
+            a=j*n+i
+            b=j*n+(i+1)%n
+            faces.append((a,b,b+n,a+n))
+    faces.append(tuple(range(len(verts)-n,len(verts))))
+    mesh=bpy.data.meshes.new('Turned chimney')
+    mesh.from_pydata(verts,[],faces)
+    mesh.update()
+    bpy.ops.object.select_all(action='DESELECT')
+    ob=bpy.data.objects.new('Turned chimney',mesh)
+    bpy.context.collection.objects.link(ob)
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active=ob
+    surface(finish('chimney',(x,0,0),'3A393E'),5)
+
 # One locomotive in all directions. The mechanical parts are authored in
-# bottom crank position. Drive IDs follow the vertex groups in Porcelain.
+# upper crank position. Drive IDs follow the vertex groups in Porcelain.
 group('Engine',(0,0,0))
 silver='CFD1D4'
 gold='FFCA07'
-glass='162F4D'
+glass='24252D'
 across=(pi/2,0,0)
 forward=(0,pi/2,0)
 def tone(ob,value):
@@ -116,56 +138,106 @@ def drive(ob,part):
     ob['drive']=part
     return ob
 
-soft('cab',(-20,0,44.5),(56,54,74),paint,.31,.34,segments=40,bands=16)
-soft('roof',(-20,0,82.5),(62,60,22.5),paint,.59,.74,segments=48,bands=20)
-soft('boiler',(22,0,39),(52,52,55),paint,1,.27,forward,segments=48,bands=18)
-tone(disc('boiler collar',(47,0,39),26.6,7,paint,2.45,'x'),.83)
-disc('boiler door',(50.4,0,39),21.9,3.0,paint,1.32,'x')
-disc('lamp bezel',(52.7,0,39),9.6,3.2,'DDDCDD',1.4,'x')
-soft('honey lamp',(54.1,0,39),(15.9,15.9,6.6),gold,1,.90,forward,bands=10)
-stack(27,61)
-tone(soft('underframe',(1,0,10),(95,43,10),paint,.27,.38),.65)
-tone(soft('bumper',(51,0,9.2),(13,53,11),paint,.45,.55),.68)
-soft('rear window rim',(-47.1,0,56),(23,36,3),'102039',.32,.5,forward,bands=8)
-soft('rear glass',(-48.15,0,56),(20.5,33,2.2),glass,.32,.53,forward,bands=8)
-tone(disc('socket base',(-48.1,0,32),7,3,paint,1,'x'),.76)
-disc('cord socket',(-51,0,32),5.65,5.6,paint,1.25,'x')
+# Surface IDs are baked into the static part of the engine vertex stream.
+def surface(ob,code):
+    ob['surface']=code
+    return ob
+
+cab=surface(box('cab',(-21.5,0,42),(55.5,61.6,68),paint,6.5),2)
+# Cut the reveal before putting the glass inside it. Keep the cutters editable
+# but out of the game mesh and the baked ambient occlusion.
+def recess(name,loc,dims):
+    cutter=box(name,loc,dims,glass,5.2)
+    cutter.hide_render=True
+    cutter.display_type='WIRE'
+    cut=cab.modifiers.new(name,'BOOLEAN')
+    cut.operation='DIFFERENCE'
+    cut.object=cutter
+    cut.solver='EXACT'
+
+recess('back window opening',(-50,0,57.5),(11,39,29.8))
+surface(box('rear glass',(-46.8,0,57.5),(3.4,40,31),glass,1.1),3)
+for side in (-1,1):
+    recess('side window opening',(-21.5,side*30,57.6),(35,10,27.3))
+    surface(box('side glass',(-21.5,side*27.4,57.6),(36,3.2,28),glass,1.1),3)
+lip=cab.modifiers.new('Window reveal','BEVEL')
+lip.width=1.05
+lip.segments=3
+lip.angle_limit=.68
+lip.harden_normals=True
+cab.modifiers.new('Window normals','WEIGHTED_NORMAL').keep_sharp=True
+
+# A crowned canopy with a rounded overhanging skirt and a transverse arch.
+roof=surface(soft('roof',(-21.8,0,79.8),(57.1,63.8,12.5),paint,.42,.64,segments=56,bands=24),1)
+for vertex in roof.data.vertices:
+    p=vertex.co
+    w=p.y/32.3
+    u=p.x/28.85
+    top=max(0,p.z/6.5)
+    # The lip follows the arch above the rear window even at the two corners.
+    p.z-=1.8+3.1*w*w+1.55*u*u-2.8*w**4
+    p.z+=2.8*max(0,-p.z/7)-3.4*max(0,-u)**3*w*w
+    p.x-=1.15*w*w*(1-.40*u)
+    p.y*=1-.16*top*top
+    p.x*=1-.19*top*top
+    p.x+=.55+.7*top-.75*max(0,-u)**3+.4*max(0,-p.z/7)*u
+roof.data.update()
+# Continue the canopy into a shallow arch framing the rear glass.
+eave=surface(soft('arched eave',(-48.4,0,77.1),(4.2,60.5,7.6),paint,.39,.62,segments=48,bands=16),1)
+for vertex in eave.data.vertices:
+    p=vertex.co
+    w=p.y/30.25
+    p.z-=5.0*w*w
+    p.x+=3.5*w**6
+    p.y*=.965
+eave.data.update()
+surface(soft('boiler',(21,0,38.2),(55,59,54.4),paint,.95,.46,forward,segments=48,bands=18),4)
+surface(tone(disc('boiler collar',(44.5,0,39),26.5,8,paint,3.2,'x'),.89),6)
+surface(soft('boiler door',(48,0,39),(49,49,12),paint,1,.72,forward,bands=12),6)
+surface(disc('lamp bezel',(53,0,39),10.7,5.4,'24252B',1.9,'x'),6)
+surface(soft('lamp lens',(55,0,39),(16,16,5),'4F5156',1,.90,forward,bands=10),6)
+stack(25.6)
+tone(soft('underframe',(1,0,13),(99,46,14),paint,.35,.50),.64)
+tone(soft('buffer beam',(42,0,17),(27,54,26),paint,.55,.62),.92)
+tone(disc('socket base',(-48.8,0,32),10,5,paint,1,'x'),.76)
+disc('cord socket',(-51,0,32),8,6.2,paint,1.25,'x')
 
 # +X is forward. Two dead centres, one crank phase on each visible side.
-rear,front,axle,throw= -24,20,15,4.7
+rear,front,axle,throw= -24,20,15,-3.4
 bore=21.5
 pin=axle-throw
 link=19
 run=math.sqrt(link**2-(bore-pin)**2)
 slide=front+run
 for side in (-1,1):
-    soft('window rim',(-20,side*26.85,56.5),(39,26.5,3.2),'102039',.31,.53,across,bands=8)
-    soft('glass',(-20,side*28.05,56.5),(36,23.4,2.6),glass,.29,.55,across,bands=8)
     for part,x in enumerate((rear,front),1):
-        drive(soft('tyre',(x,side*24.5,axle),(37,37,14),'252632',1,.59,across,segments=36,bands=12),part)
-        drive(tone(disc('enamel rim',(x,side*31,axle),12.85,2.7,paint,1.1,'y'),.83),part)
-        drive(soft('wheel cap',(x,side*32.1,axle),(21.8,21.8,3.4),paint,1,.80,across,bands=10),part)
-        drive(disc('crank boss',(x,side*35.45,pin),4.1,3.4,silver,1,'y'),3)
-        drive(soft('brass pin',(x,side*37.35,pin),(5.85,5.85,2.6),gold,1,.72,across,segments=20,bands=8),3)
-    drive(box('coupling bar',((rear+front)/2,side*35.35,pin),(front-rear,3.1,5.15),silver,1.25),3)
+        # Painted mudguards and graphite tyres enclose the moving mechanism.
+        if part==2:
+            tone(soft('wheel arch',(x,side*25.5,axle+5),(45,45,11),paint,1,.59,across,bands=12),.88)
+        drive(soft('tyre',(x,side*27,axle),(38,38,14),'242428',1,.52,across,segments=36,bands=12),part)
+        drive(disc('wheel rim',(x,side*33,axle),14,3.8,'2A2A2E',1.65,'y'),part)
+        drive(soft('wheel cap',(x,side*34,axle),(20,20,3.1),'28282D',1,.80,across,bands=10),part)
+        drive(disc('crank boss',(x,side*37,pin),7.8,4.4,'6E6C6F',1.5,'y'),3)
+        drive(soft('silver pin',(x,side*39,pin),(12,12,4.6),'C6C4C3',1,.72,across,segments=24,bands=10),3)
+    drive(box('coupling bar',((rear+front)/2,side*36.95,pin),(front-rear,5.1,9.4),'BDBABB',2.22),3)
     # Cylinder supported by the frame, polished rod travels inside the sleeve.
-    y=side*35.4
-    barrel=side*30
-    tone(box('cylinder mount',(49,side*24,19),(10,10,9),paint,2.2),.80)
-    soft('cylinder',(50,barrel,bore),(13,13,11.8),paint,1,.26,forward,bands=10)
-    disc('cylinder end',(44.9,barrel,bore),6.6,3.0,silver,1.1,'x')
-    soft('cylinder cap',(55.1,barrel,bore),(13.4,13.4,5.5),silver,1,.58,forward,bands=10)
-    drive(disc('plunger',(slide+6.1,side*33.5,bore),1.75,12.2,silver,.55,'x'),4)
-    drive(disc('crosshead',(slide,y,bore),3.25,3.4,silver,.8,'y'),4)
+    y=side*34.8
+    barrel=side*27
+    tone(box('cylinder mount',(45,side*24,19),(9,9,9),paint,2.2),.80)
+    soft('cylinder',(48,barrel,bore),(12,12,12),paint,1,.26,forward,bands=10)
+    disc('cylinder end',(43,barrel,bore),5.2,2.5,'77777D',1.1,'x')
+    soft('cylinder cap',(52.1,barrel,bore),(12,12,5),paint,1,.58,forward,bands=10)
+    drive(disc('plunger',(slide+6.1,side*33.5,bore),1.5,12.2,'787880',.55,'x'),4)
+    drive(disc('crosshead',(slide,y,bore),2.6,3.4,'6D6B70',.8,'y'),4)
     drive(disc('crosshead pin',(slide,y+side*1.8,bore),1.7,1.1,'999CA3',.42,'y'),4)
-    rod=box('connecting rod',((slide+front)/2,y,(pin+bore)/2),(link,2.8,4.45),silver,1.15)
+    rod=box('connecting rod',((slide+front)/2,y,(pin+bore)/2),(link,2.8,3.6),'756966',1.15)
     rod.rotation_euler.y=-math.atan2(bore-pin,run)
     drive(rod,5)
 
 group('Sleeper',(0,105,0))
-box('ceramic tie',(0,0,4.5),(16,80,10),'C7BBB2',4.5)
+box('ceramic tie',(0,0,4.5),(15.6,62,10),'C8BCB5',3.1)
 group('Rail',(0,160,0))
-soft('steel',(0,0,14),(11.5,13,100),'B1B0B6',.66,.14,(0,pi/2,0),segments=20,bands=8)
+soft('steel',(0,0,14),(11,10,100),'B1B0B6',.58,.14,(0,pi/2,0),segments=24,bands=8)
 # Retro controller. The rounded lobes share a shallow notch at the thumb side.
 def solid(name,loop,z0,z1,c,bevel):
     n=len(loop)
@@ -183,17 +255,16 @@ def solid(name,loop,z0,z1,c,bevel):
     return finish(name,(0,0,0),c,bevel)
 
 group('Gamepad',(145,5,0))
-left=[(-24+22*cos(a),22*sin(a)) for a in [pi/2+i*pi/16 for i in range(21)]]
-outline=left+[(-5,-13.1),(0,-12.6),(5,-13.1)]+[(-x,y) for x,y in reversed(left)]
-solid('coloured base',outline,-8,0,paint,3)
-solid('ivory shell',outline,-1,10,'FFF8F0',4.8)
+left=[(-23.5+22.5*cos(a),25.5*sin(a)-3.5) for a in [pi/2+i*pi/16 for i in range(21)]]
+outline=left+[(-5,-20.8),(0,-20.1),(5,-20.8)]+[(-x,y) for x,y in reversed(left)]
+solid('warm base',outline,-9,0,'C8B09A',4)
+solid('ivory shell',outline,-2,11,'FFF3E6',6.1)
 cross=[(-4,-12),(4,-12),(4,-4),(12,-4),(12,4),(4,4),
        (4,12),(-4,12),(-4,4),(-12,4),(-12,-4),(-4,-4)]
-solid('D pad',[(x-23,y) for x,y in cross],9,16,'353A49',2.1)
-for i,(x,y) in enumerate([(14,-5),(29,5)]):
-    disc('button seat',(x,y,10),8.4,1.5,'BAAFA5',.7)
-    soft('action button',(x,y,12),(15.5,15.5,12),paint,1,.84,segments=20,bands=8)
-soft('cord sleeve',(0,23,1),(21,17,13),paint,.78,.65,segments=20,bands=8)
+solid('D pad',[(x-23,y-3.5) for x,y in cross],9,16,'353A49',2.1)
+# The raised key slides into the shell when pressed. No separate dark seat.
+soft('action button',(19.5,-4,14.5),(22.6,22.6,16),paint,1,.70,segments=48,bands=20)
+soft('cord sleeve',(0,24,1),(19,16,17),paint,.45,.58,segments=24,bands=12)
 
 # The running rails point along +X. Three courses rise into a brick arch.
 group('Tunnel',(245,275,0))

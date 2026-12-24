@@ -3,6 +3,7 @@ Shader "TrainOut/Dashboard"
     Properties
     {
         _Break ("Heart split",Float) = 0
+        _Night ("Night",Float) = 0
         _Paint ("Paint", Color) = (1,1,1,1)
         [Enum(Floor,0,Level,1,Heart,2,Gear,3)] _Icon ("Icon", Float) = 0
     }
@@ -19,7 +20,7 @@ Shader "TrainOut/Dashboard"
             #pragma target 3.0
             #include "UnityCG.cginc"
             half4 _Paint;
-            float _Icon, _Break;
+            float _Icon, _Break, _Night;
             struct V {float4 pos:SV_POSITION; float2 p:TEXCOORD0;};
             V vert(float4 vertex:POSITION, float2 uv:TEXCOORD0)
             {
@@ -55,9 +56,16 @@ Shader "TrainOut/Dashboard"
                 float2 p=i.p;
                 if(_Icon==0)
                 {
-                    float r=dot(p,p);
-                    return half4(lerp(half3(1,.999,.997),half3(.891,.925,.983),
-                        saturate(.08*r+.21*r*r)),1);
+                    // A cool lavender surround with a warm, diffuse pool of light
+                    // under the toys. This stays fixed during a pan or pinch.
+                    float2 q=p*float2(.78,1.06)+float2(.02,.04);
+                    half edge=saturate(1-exp2(-1.94*dot(q,q)));
+                    half3 paper=lerp(half3(.952,.956,.996),half3(.903,.921,.989),edge);
+                    if(_Night>0)
+                        paper=lerp(half3(.29,.278,.282),half3(.167,.162,.174),edge);
+                    // One level of screen-space dithering avoids visible gradient rings.
+                    float grain=frac(52.982*frac(dot(i.pos.xy,float2(.06711056,.00583715))));
+                    return half4(paper+(grain-.5)*.004,1);
                 }
                 float aa=max(.01,abs(ddx(p.x)));
                 float fade=1;

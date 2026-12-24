@@ -5,8 +5,9 @@ namespace TrainOut
     // Names also identify the imported clips in Resources/TrainOut/Audio.
     internal enum Cue
     {
-        Click, Chuff, Wheel, Stretch, Pop, Bump, Exit, Roll, Ice, Rock, Door, Key, Win, Lose,
-        Tunnel, Layer, Blocked, Heart, Button, Switch, Tick, Cable, Rebound, Link
+        Click, Wheel, Pop, Bump, Exit, Roll, Rock, Door, Key, Win, Lose,
+        Layer, Blocked, Heart, Button, Switch, Tick, Cable, Rebound, Link, VictoryWhistle,
+        PortalIn, PortalOut
     }
 
     internal sealed class ToySound
@@ -126,12 +127,13 @@ namespace TrainOut
 
         static float Gain(Cue cue)=>cue switch
         {
-            Cue.Wheel=>.104f, Cue.Tick=>.104f, Cue.Chuff=>.134f, Cue.Link=>.25f,
-            Cue.Stretch=>.072f, Cue.Tunnel=>.073f, Cue.Rebound=>.075f,
+            Cue.Wheel=>.104f, Cue.Tick=>.104f, Cue.Link=>.25f,
+            Cue.Rebound=>.075f,
+            Cue.PortalIn=>.25f, Cue.PortalOut=>.22f,
             Cue.Pop=>.24f, Cue.Roll=>.17f, Cue.Exit=>.18f, Cue.Click=>.26f,
             Cue.Bump=>.51f, Cue.Cable=>.36f, Cue.Heart=>.26f, Cue.Blocked=>.24f,
-            Cue.Ice=>.23f, Cue.Rock=>.47f, Cue.Key=>.35f, Cue.Door=>.25f,
-            Cue.Layer=>.36f, Cue.Win=>.41f, Cue.Lose=>.35f,
+            Cue.Rock=>.47f, Cue.Key=>.35f, Cue.Door=>.25f,
+            Cue.Layer=>.36f, Cue.Win=>.41f, Cue.Lose=>.35f, Cue.VictoryWhistle=>.29f,
             Cue.Button=>.26f, Cue.Switch=>.28f, _=>.25f
         };
 
@@ -143,8 +145,8 @@ namespace TrainOut
             if(!ui && time<next[id]) return;
             next[id]=time+(cue switch
             {
-                Cue.Wheel=>.112f, Cue.Chuff=>.14f, Cue.Roll or Cue.Tunnel=>.18f,
-                Cue.Pop or Cue.Stretch or Cue.Heart=>.12f, Cue.Blocked=>.20f,
+                Cue.Wheel=>.112f, Cue.Roll=>.18f,
+                Cue.Pop or Cue.Heart=>.12f, Cue.Blocked=>.20f,
                 Cue.Exit=>.095f, _=>.05f
             });
             float pitch=speed;
@@ -162,9 +164,9 @@ namespace TrainOut
             }
             if(!Audible || !clips[id]) return;
             if(cue==Cue.Win || cue==Cue.Lose) duck=1.48f;
-            else if(cue==Cue.Bump || cue==Cue.Cable || cue==Cue.Ice || cue==Cue.Rock || cue==Cue.Key)
+            else if(cue==Cue.Bump || cue==Cue.Cable || cue==Cue.Rock || cue==Cue.Key)
                 duck=Mathf.Max(duck,.4f);
-            if(cue==Cue.Chuff || cue==Cue.Wheel || cue==Cue.Click || cue==Cue.Pop)
+            if(cue==Cue.Wheel || cue==Cue.Click || cue==Cue.Pop)
                 pitch*=.94f+.014f*(int)color;
 
             var v=ui ? menu : voices[voice++%voices.Length];

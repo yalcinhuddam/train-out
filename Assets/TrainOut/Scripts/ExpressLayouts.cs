@@ -5,6 +5,23 @@ namespace TrainOut
     // The final thirty boards use the same coordinates and cable physics as the first seventy.
     internal sealed partial class LayoutBuilder
     {
+#if UNITY_EDITOR
+        // Retain the original clearance regression independently of the campaign.
+        public void WideFixture()
+        {
+            Rail(200,333,200,143);
+            current.Gauge=1.55f;
+            T(Sun,200,333,149,269,bow:-9);
+            Rail(94,133,94,282);
+            T(Sky,94,133,153,219,bow:7);
+            Rail(305,179,305,307);
+            T(Red,305,179,226,269,bow:-64);
+            Rail(74,421,74,348);
+            T(Orange,74,421,141,367,bow:6);
+            Rail(325,421,325,348);
+            T(Violet,325,421,261,367,bow:-6);
+        }
+#endif
         public void Express(int level)
         {
             switch(level)
@@ -317,18 +334,11 @@ namespace TrainOut
                     T(Pink,189,412,139,389,bow:5);
                     T(Lime,115,412,94,434,bow:4);
                     break;
-                case 80: // Wide load
-                    Rail(200,333,200,143);
-                    current.Gauge=1.55f;
-                    T(Sun,200,333,149,269,bow:-9);
-                    Rail(94,133,94,282);
-                    T(Sky,94,133,153,219,bow:7);
-                    Rail(305,179,305,307);
-                    T(Red,305,179,226,269,bow:-64);
-                    Rail(74,421,74,348);
-                    T(Orange,74,421,141,367,bow:6);
-                    Rail(325,421,325,348);
-                    T(Violet,325,421,261,367,bow:-6);
+                case 80: // Matched violet tunnels, one uninterrupted move.
+                    Rail(25,238,332,238);
+                    T(Red,234,238,66,123,bow:7);
+                    Rail(68,390,332,390);
+                    board.Passage=new PortalRoute(board.Pieces[0],current);
                     break;
                 case 81: // Passing bay
                     Rail(62,90,262,90);
@@ -661,29 +671,12 @@ namespace TrainOut
                     T(Violet,280,316,237,342,bow:-4);
                     T(Pink,265,380,248,417,bow:4);
                     break;
-                case 90: // Double loop
-                    Path(0,0,0,153,68,99,91,82,143,108,208,165,246);
-                    T(Red,153,68,133,159,bow:-5);
-                    Couple(Pink,106,204);
-                    Path(0,0,0,166,147,148,175,170,201);
-                    T(Orange,166,147,262,172,bow:6);
-                    Path(0,0,0,155,298,89,320,65,385,102,446,161,458);
-                    T(Violet,155,298,98,378,bow:-7);
-                    Couple(Red,80,345);
-                    T(Sun,93,430,173,351,bow:-5);
-                    Rail(117,380,168,380);
-                    T(Sky,117,380,149,406,bow:-4);
-                    Path(0,0,0,247,68,301,91,318,143,292,208,235,246);
-                    T(Red,247,68,284,170,bow:5);
-                    Couple(Pink,294,204);
-                    Path(0,0,0,234,147,252,175,230,201);
-                    T(Orange,234,147,257,198,bow:6);
-                    Path(0,0,0,245,298,311,320,335,385,298,446,239,458);
-                    T(Violet,245,298,303,383,bow:-7);
-                    Couple(Red,320,345);
-                    T(Sun,307,430,242,362,bow:-7);
-                    Rail(283,380,232,380);
-                    T(Sky,283,380,260,352,bow:4);
+                case 90: // The lower engine closes the switch for the upper one.
+                    Rail(24,179,332,179);
+                    T(Blue,117,179,181,321,bow:0);
+                    Rail(24,344,332,344);
+                    T(Red,75,344,66,461,bow:12);
+                    board.Pedals.Add(new TriggerPedal(board.Pieces[1],board.Pieces[0],Pt(190,344)));
                     break;
                 case 91: // Twin arcs
                     Rail(161,80,62,80);

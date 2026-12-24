@@ -7,11 +7,11 @@ namespace TrainOut
     {
         static readonly Color32[] Palette =
         {
-            new Color32(0,193,248,255), new Color32(255,214,4,255),
-            new Color32(191,73,229,255), new Color32(255,59,50,255),
-            new Color32(255,113,161,255), new Color32(255,148,16,255),
-            new Color32(142,230,13,255), new Color32(32,125,241,255),
-            new Color32(58,190,66,255), new Color32(170,95,60,255)
+            new Color32(0,190,242,255), new Color32(255,203,2,255),
+            new Color32(156,76,250,255), new Color32(255,20,13,255),
+            new Color32(255,73,148,255), new Color32(255,132,7,255),
+            new Color32(147,220,12,255), new Color32(9,125,239,255),
+            new Color32(0,184,113,255), new Color32(168,86,51,255)
         };
         public const float Angle=52;
         static readonly float sin=Mathf.Sin(Angle*Mathf.Deg2Rad), cos=Mathf.Cos(Angle*Mathf.Deg2Rad);
@@ -28,12 +28,15 @@ namespace TrainOut
             public Lead Cord;
             internal bool Arrived;
             internal float PadHeading,PadTime;
+            internal bool BottomJack;
             public Vector3 Home,Rest;
             // Local coordinates in the Blender cab and cord sleeve meshes.
             public static readonly Vector3 RearSocket=new Vector3(-.526f,.32f,0);
-            internal Transform Hitch;
+            internal Transform Hitch,ReelJack;
+            internal float WheelOffset;
+            internal Quaternion Suspension=Quaternion.identity;
             public Vector3 Rear => Hitch ? Hitch.position : Paint.transform.TransformPoint(RearSocket);
-            public Vector3 Jack => Controller.transform.TransformPoint(0,.01f,.30f);
+            public Vector3 Jack => ReelJack ? ReelJack.position : Controller.transform.TransformPoint(0,.01f,BottomJack ? -.34f : .30f);
             public Color Color;
         }
         sealed class Portal
@@ -58,12 +61,15 @@ namespace TrainOut
                 MakeTunnel(track);
                 // Stop the visible rails inside the shell, including shared exits.
                 float offset=portals[track].Offset;
-                float inset=SidePortal(track.Direction(track.Length)) ? 10 : 0;
-                var length=track.Length+offset+(offset<0 ? Mathf.Clamp(-offset,inset,36) : inset);
+                float inset=SidePortal(track.Direction(track.Length)) ? 7 : board.Ferry?.Carrier.Track==track ? -21 : -9;
+                var length=track.Length+offset+(offset<0 ? Mathf.Clamp(-offset,inset,36) : Mathf.Max(-track.Length*.25f,inset));
                 portals[track].RailLength=length;
                 MakeTrack(track,length);
             }
             for(int i=0;i<puzzle.Pieces.Count;i++) MakeTrain(puzzle.Pieces[i],i);
+            foreach(var trigger in board.Pedals) MakePedal(trigger);
+            if(board.Rewind!=null) MakeRewind(board.Rewind);
+            if(board.Hook!=null) MakeHook(board.Hook);
             // Both carriages must be posed before building a shared cable.
             foreach(var p in puzzle.Pieces)
             {
@@ -74,10 +80,15 @@ namespace TrainOut
                     float height=p.Paint==Paint.Lime ? 44 : p.Paint==Paint.Violet ? 39 : 30;
                     var guide=new CableGuide(p,portals[p.Track].Centre,
                         p.Partner!=null ? portals[p.Partner.Track].Centre : default,board.Ferry);
-                    v.Cord=new Lead(kit,kit.Node("Lead",v.Group),this,p,board.Ferry!=null ? 75 : height,guide);
+                    // The red lead must pass above both raised rails and the four catches.
+                    if(p==board.Ferry?.Crossing) height=113;
+                    if(p==board.Ferry?.Carrier) height=75;
+                    else if(board.Ferry!=null && p!=board.Ferry.Crossing) height=135;
+                    v.Cord=new Lead(kit,kit.Node("Lead",v.Group),this,p,height,guide);
                 }
                 Tint(p,0);
             }
+            if(board.Passage!=null) MakePortals(board.Passage);
             MakeBadges();
             Sync();
         }
@@ -120,7 +131,7 @@ namespace TrainOut
             Quaternion.Euler(0,Mathf.Atan2(dir.y/Mathf.Sin(Angle*Mathf.Deg2Rad),dir.x)*Mathf.Rad2Deg,0);
         // Both the rolling stock and the bore use the same elevation. Undo
         // camera foreshortening after the tilt so diagonals stay on the rails.
-        static float Tilt(Track track)=>track.Vertical ? 12 : 24;
+        static float Tilt(Track track)=>track.Vertical ? 5.5f : 24;
         static Quaternion RailPose(Track track,Vector2 dir)
         {
             float tilt=Tilt(track);
@@ -129,12 +140,15 @@ namespace TrainOut
             return Quaternion.Euler(tilt,0,0)*Quaternion.Euler(0,yaw,0);
         }
 
-        public void Roll(Piece p,float distance)
+        public void Roll(Piece p,float distance)=>Roll(p,distance,Quaternion.identity);
+
+        void Roll(Piece p,float distance,Quaternion rock)
         {
             // Undo the same foreshortening as RailPose. Sum from the start
             // so repeated taps, recoil and pause never accumulate phase error.
             var track=p.Track;
             var train=Trains[p].Paint;
+            Trains[p].Suspension=rock;
             float projection=Mathf.Sin((Angle-Tilt(track))*Mathf.Deg2Rad);
             float run=0;
             for(int i=1;i<track.Arc.Length;i++)
@@ -152,7 +166,7 @@ namespace TrainOut
                 tangent.y/=projection;
                 run+=tangent.magnitude*(distance<0 ? distance : distance-p.Run);
             }
-            kit.Roll(train,run/train.transform.localScale.x);
+            kit.Roll(train,(run+Trains[p].WheelOffset)/train.transform.localScale.x,rock);
         }
         public void Face(Piece p,float distance)
         {
@@ -176,7 +190,7 @@ namespace TrainOut
                 Vector3 a=Local(s);
                 var rot=Heading(track.Direction(Mathf.Min(s,track.Length)));
                 Part("Sleeper",a,rot,Vector3.one);
-                shade.Patch(a.x+.045f,a.z-.09f,.84f,.86f,.23f);
+                shade.Patch(a.x+.045f,a.z-.09f,.80f,.80f,.29f);
                 float next=length*(i+1)/count;
                 var turn=Heading(track.Direction(Mathf.Min(next,track.Length)));
                 for(int side=-1;side<=1;side+=2)
@@ -206,29 +220,30 @@ namespace TrainOut
             root.position=start + new Vector3(0,0,-(track.Vertical ? .17f : .22f));
             root.rotation=Heading(track.Direction(0));
             // Keep the shadow cast direction in world space on all four track headings.
-            var cast=Quaternion.Inverse(root.rotation)*new Vector3(.045f,0,-.10f);
-            int intervals=Mathf.Max(3,Mathf.RoundToInt((len-.2f)/.37f));
+            float halfWidth=track.Vertical ? .165f : .19f;
+            var cast=Quaternion.Inverse(root.rotation)*new Vector3(.023f,0,-.077f);
+            int intervals=Mathf.Max(3,Mathf.RoundToInt((len-.2f)/.38f));
             void Part(string name,Vector3 pos,Vector3 scale)
             {
                 ties.Add(new CombineInstance{mesh=kit[name],transform=Matrix4x4.TRS(pos,Quaternion.identity,scale)});
             }
             for(int i=0;i<=intervals;i++)
             {
-                float x=.10f+(len-.32f)*i/intervals;
+                float x=.235f+(len-.455f)*i/intervals;
                 Part("Sleeper",new Vector3(x,0,0),Vector3.one);
-                shadow.Patch(x+cast.x,cast.z,.40f,1.08f,.38f,.48f);
-                shadow.Patch(x,0,.30f,.86f,.36f,.68f);
+                shadow.Patch(x+cast.x,cast.z,.405f,.92f,.34f,.44f);
+                shadow.Patch(x,0,.30f,.76f,.49f,.66f);
             }
             foreach(int side in new[]{1,-1})
             {
-                Part("Rail",new Vector3(len*.5f,0,side*.19f),new Vector3(len,1,1));
-                shadow.Patch(len*.5f+cast.x,side*.19f+cast.z,len+.21f,.34f,.42f,.99f);
+                Part("Rail",new Vector3(len*.5f,0,side*halfWidth),new Vector3(len,1,1));
+                shadow.Patch(len*.5f+cast.x,side*halfWidth+cast.z,len+.19f,.26f,.41f,.91f);
             }
             kit.Draw(root,kit.Combine("Sleepers and rails",ties));
             shadow.Build(kit,root);
         }
         static readonly Quaternion BoardPlane=Quaternion.Euler(Angle-90,0,0);
-        SideTunnel sideTunnel;
+        TunnelShell tunnels;
         static bool SidePortal(Vector2 dir)=>Mathf.Abs(dir.y)<.24f;
         // Keep the opening clear of the first waiting engine and separate
         // opposite domes where the track ends are close together.
@@ -237,7 +252,7 @@ namespace TrainOut
             float offset=0;
             if(SidePortal(dir))
             {
-                const float spacing=2*SideTunnel.BackLength+20;
+                const float spacing=2*TunnelShell.BackLength+20;
                 foreach(var other in board.Tracks)
                 {
                     if(other==track) continue;
@@ -287,41 +302,12 @@ namespace TrainOut
             portals.Add(track,new Portal{Root=root,Centre=centre,Offset=offset,Plane=plane});
             root.rotation=BoardPlane*Quaternion.Euler(0,Mathf.Atan2(dir.y,dir.x)*Mathf.Rad2Deg,0);
             root.localScale=Vector3.one*track.Gauge;
-            root.position=At(centre+Vector2.up*((sideView?16:20)*track.Gauge),62);
+            if((Hook!=null || board.Rewind!=null) && track.Vertical) root.localScale*=.84f;
+            root.position=At(centre,62);
             portals[track].Rest=root.position;
-            if(sideView)
-            {
-                sideTunnel??=new SideTunnel(kit);
-                sideTunnel.Draw(kit,root,dir.x<0);
-            }
-            else
-            {
-                var tunnel=kit.Draw(root,kit["Tunnel"]).transform;
-                tunnel.rotation=RailPose(track,dir);
-                bool wide=board.Ferry?.Carrier.Track==track;
-                tunnel.localScale=wide ? new Vector3(.54f,.68f,1.32f) : new Vector3(.39f,.49f,.55f);
-            }
-            var shade=new Shadows();
-            // The local XZ plane faces the camera. Keep the tight contact
-            // directly under the bottom course and the foot of the arch.
-            if(sideView)
-            {
-                float down=-Mathf.Sign(dir.x);
-                shade.Patch(.55f,down*.22f,1.81f,.61f,.26f,.26f,-.77f);
-                shade.Patch(.46f,down*.265f,1.41f,.29f,.54f,.50f,-.77f);
-                shade.Patch(.15f,down*.295f,.58f,.21f,.68f,.57f,-.77f);
-                shade.Patch(.66f,down*.245f,.66f,.15f,.51f,.34f,-.77f);
-                shade.Patch(.91f,down*.18f,.50f,.19f,.52f,.29f,-.77f);
-                shade.Patch(1.065f,down*.096f,.24f,.20f,.41f,.24f,-.77f);
-            }
-            else
-            {
-                shade.Patch(.12f,-.04f,1.55f,1.20f,.27f,.22f,-.77f);
-                shade.Patch(.08f,0,1.25f,.93f,.43f,.33f,-.77f);
-                Vector3 across=Quaternion.Inverse(root.rotation)*(BoardPlane*Vector3.forward*.18f);
-                shade.Patch(across.x-.11f,across.z,1.15f,.91f,.73f,.58f,-.51f);
-            }
-            shade.Build(kit,root);
+            tunnels??=new TunnelShell(kit);
+            tunnels.Draw(kit,root,dir,sideView,board.Ferry?.Carrier.Track==track,
+                board.Ferry?.Crossing.Track==track ? RailFerry.DeckRise : 0);
         }
 
         public Vector2 EnterTunnel(Piece p,float travel,float runOut)
@@ -349,11 +335,10 @@ namespace TrainOut
             }
             if(left < -105*p.Track.Gauge && train.Chassis.gameObject.activeSelf)
                 train.Chassis.gameObject.SetActive(false);
-            if(runOut<=0) return p.Position(travel);
-            return p.Track.Exit+p.Track.Direction(p.Track.Length)*runOut;
+            return runOut<=0 ? p.Position(travel) : p.Track.Exit+p.Track.Direction(p.Track.Length)*runOut;
         }
 
-        public static Vector2 PadCentre(Piece p)=>p.Outlet+Vector2.up*22;
+        public static Vector2 PadCentre(Piece p)=>p.Outlet+Vector2.up*(p.HasReel ? 88 : p.BottomJack ? -32 : 22);
 
         void MakeTrain(Piece p,int index)
         {
@@ -362,6 +347,7 @@ namespace TrainOut
             v.Chassis=kit.Node("Carriage",v.Group);
             bool vertical=p.Track.Vertical;
             v.Paint=kit.Draw(v.Chassis,kit["Engine"]);
+            if(vertical) kit.SetEndStack(v.Paint);
             v.Home=At(p.Home)+new Vector3(0,.17f,vertical?-.365f:-.53f);
             v.Chassis.position=v.Home;
             v.Paint.transform.rotation=RailPose(p.Track,p.Track.Direction(p.Start));
@@ -370,11 +356,11 @@ namespace TrainOut
             v.Paint.transform.localScale=Vector3.one*((vertical ? .90f : 1f)*p.Track.Gauge);
             var s=new Shadows();
             // A soft cast shadow and two tighter contacts, all travelling with the model.
-            s.Patch(.14f,-.19f,vertical?1.25f:1.57f,vertical?1.92f:1.14f,.218f,.48f);
+            s.Patch(.08f,-.10f,vertical?1.27f:1.6f,vertical?1.82f:1.04f,.235f,.45f);
             s.Patch(.054f,.03f,vertical?.96f:1.32f,vertical?1.43f:.92f,.39f,.55f);
             if(!vertical)
                 foreach(int side in new[]{-1,1})
-                    s.Patch(side*.22f,-.135f,.62f,.54f,.54f,.14f,.21f);
+                    s.Patch(side*.22f,-.095f,.64f,.51f,.63f,.17f,.235f);
             else s.Patch(.02f,-.18f,.89f,1.38f,.50f,.52f,.21f);
             v.Shadow=s.Build(kit,v.Chassis);
             v.Shadow.transform.localScale*=p.Track.Gauge;
@@ -382,33 +368,37 @@ namespace TrainOut
             if(board.Ferry?.Carrier==p) MakeFlatcar(v,p);
             if(board.Ferry?.Crossing==p)
             {
-                v.Home+=BoardPlane*new Vector3(0,.74f,.08f);
+                v.Paint.transform.localScale=new Vector3(1.045f,1.01f,1.045f);
+                v.Home+=BoardPlane*new Vector3(0,.76f,.359f);
                 v.Chassis.position=v.Home;
             }
-            if(p.Partner==null)
+            if(p.HasController)
             {
                 v.Pad=kit.Node("Controller lead",v.Group);
-                v.Controller=kit.Draw(v.Pad,kit["Gamepad"]);
-                v.Controller.transform.localPosition=Vector3.back*.23f;
+                v.BottomJack=p.BottomJack;
+                v.Controller=kit.Draw(v.Pad,p.HasReel ? WinchHousing() : p.BottomJack ? BottomJackPad() : kit["Gamepad"]);
+                v.Controller.transform.localPosition=Vector3.forward*(p.BottomJack ? .27f : -.23f);
                 v.PadShadow=kit.Node("Controller contact",v.Group);
                 var shade=new Shadows();
-                shade.Patch(.035f,-.09f,1.29f,.81f,.32f,.49f);
-                shade.Patch(.015f,-.04f,1.07f,.60f,.51f,.60f);
+                shade.Patch(.026f,-.088f,1.28f,.84f,.39f,.36f);
+                shade.Patch(.015f,-.04f,1.05f,.61f,.42f,.50f);
+                foreach(int sign in new[]{-1,1}) shade.Patch(.24f*sign,-.135f,.62f,.40f,.50f,.24f);
                 v.ControllerShadow=shade.Build(kit,v.PadShadow);
-                if(board.Ferry!=null) v.Pad.localScale=Vector3.one*1.16f;
+                if(board.Ferry!=null || board.Hook!=null || board.Rewind!=null || p.Passage!=null || board.Pedal!=null) v.Pad.localScale=Vector3.one*1.30f;
+                if(p.HasReel) MakeWinch(v);
                 PosePad(v,p.Outlet,0,0);
             }
         }
 
-        static void PosePad(View v,Vector2 point,float pop,float twist,float pivot=0)
+        static void PosePad(View v,Vector2 point,float pop,float twist,float pivot=0,float bank=0)
         {
             v.Pad.position=At(point,66+50*pop);
-            v.Pad.rotation=BoardPlane*Quaternion.Euler(0,twist,0)*Quaternion.Euler(18+pop*12,0,0);
+            v.Pad.rotation=BoardPlane*Quaternion.Euler(0,twist,0)*Quaternion.Euler(0,0,bank)*Quaternion.Euler(18+pop*12,0,0);
             // Once released the end of the sleeve becomes the steering pivot.
             v.Pad.position+=(v.Pad.position-v.Jack)*pivot;
             v.PadShadow.rotation=BoardPlane*Quaternion.Euler(0,twist,0);
             v.PadShadow.position=v.Controller.transform.position+BoardPlane*new Vector3(0,-.24f,-.24f*pop);
-            v.PadShadow.localScale=v.Pad.localScale*(1-.65f*pop);
+            v.PadShadow.localScale=Vector3.Scale(v.Pad.localScale,new Vector3(1-bank/154,1,1))*(1-.65f*pop);
         }
 
         internal void AimPad(Piece p,float progress,float pop,float after,Vector2[] route)
@@ -425,7 +415,8 @@ namespace TrainOut
                 var portal=portals[p.Track];
                 if(v.Controller.sharedMaterial!=kit.Entering)
                 {
-                    kit.Enter(v.Controller,portal.Plane,false);
+                    foreach(var part in v.Pad.GetComponentsInChildren<MeshRenderer>(true))
+                        kit.Enter(part,portal.Plane,false);
                     kit.Enter(v.ControllerShadow,portal.Plane,true);
                 }
                 var axis=p.Track.Direction(p.Track.Length);
@@ -436,6 +427,7 @@ namespace TrainOut
             {
                 // The socket faces local +Z (up on the board). Follow the
                 // shortest turn, including when the cable crosses +/-180°.
+                if(v.BottomJack) pull=-pull;
                 float angle=Mathf.Atan2(pull.x,-pull.y)*Mathf.Rad2Deg;
                 // For a nearly reversed pull, unwind the existing loop instead
                 // of rotating through it. Choose once before the pad lifts.
@@ -452,7 +444,18 @@ namespace TrainOut
             }
             v.PadTime=after;
             float turn=Mathf.SmoothStep(0,1,progress/.27f);
-            PosePad(v,tip,pop*Mathf.SmoothStep(0,1,left/105),v.PadHeading*turn,turn);
+            // The broad rewind pad rolls onto its edge around the cable axis
+            // to clear the side arch without scaling the housing or its key.
+            float bank=p.HasReel ? 82*Mathf.SmoothStep(0,1,(245-left)/205) : 0;
+            PosePad(v,tip,pop*Mathf.SmoothStep(0,1,left/105),v.PadHeading*turn,turn,bank);
+            if(board.Ferry?.Crossing==p)
+            {
+                // Move the housing along the viewing ray, leaving its pivot
+                // and the cable's projected contact exactly on the path.
+                var rise=BoardPlane*Vector3.up*(.73f*turn);
+                v.Pad.position+=rise;
+                v.PadShadow.position+=rise;
+            }
         }
 
         public void Tint(Piece p,float flash)

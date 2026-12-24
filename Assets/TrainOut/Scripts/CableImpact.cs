@@ -20,7 +20,7 @@ namespace TrainOut
 
         public CableImpact(Piece train,Move hit,float incomingSpeed)
         {
-            axis=train.Track.Direction(train.Start+hit.Distance);
+            axis=train.Passage!=null ? Vector2.right : train.Track.Direction(train.Start+hit.Distance);
             approach=TrainTravel=hit.Distance;
             peak=Mathf.Lerp(55,62,Mathf.InverseLerp(200,1200,incomingSpeed));
             // On a short approach the returning nose still occupies the bend.
@@ -32,7 +32,7 @@ namespace TrainOut
             float clearTime=ReturnTime*(1-Mathf.Sqrt(clearance/3));
             recoilTime=Release+Mathf.Max(.145f,clearTime);
             reboundTime=Mathf.Lerp(recoilTime,Duration,.11f/.175f);
-            var wire=hit.Obstacle.Wire;
+            var wire=hit.Obstacle.RestWire;
             int contact=hit.WireIndex;
             weights=new float[wire.Length];
             // Measure along the actual cord so the other side of a loop stays put.

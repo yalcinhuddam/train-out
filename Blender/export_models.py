@@ -9,7 +9,9 @@ if not bpy.data.filepath:
 root=pathlib.Path(bpy.data.filepath).parent.parent
 paint="00BDFC"
 parts={}
-for key in ["Engine","Sleeper","Rail","Gamepad","Tunnel","TunnelLeft","TunnelRight","Heart","Gear"]+["Digit"+str(i) for i in range(11)]:
+# Portal shells are projected from the two UV islands in Unity. Keep the old
+# sculpted studies editable in Blender without loading them on every level.
+for key in ["Engine","Sleeper","Rail","Gamepad","Heart","Gear"]+["Digit"+str(i) for i in range(11)]:
     group=bpy.data.objects[key]
     items=[]
     for ob in group.children:
@@ -56,15 +58,18 @@ with partial.open('wb') as f:
     f.write(struct.pack('<4si',b'TOY2',len(parts)))
     for key,items in parts.items():
         verts,indices={},[]
-        tree=occluders(items) if key=="Engine" or key=="Gamepad" or key.startswith("Tunnel") else None
+        # A moving key casts a triangular stain if baked into the broad
+        # ivory face. Keep contact shading on the key, not its old footprint.
+        if key=="Gamepad":
+            tree=occluders([(ob,c) for ob,c in items if 'action button' not in ob.name])
+        else:
+            tree=occluders(items) if key=="Engine" else None
         for ob,c in items:
             ev=ob.evaluated_get(deps)
             m=ev.to_mesh()
             m.calc_loop_triangles()
             mat=ob.matrix_local
-            # Tunnel floors and backdrops sit below the actual running rails.
             mask=255 if c==paint else 0
-            if key.startswith('Tunnel') and (ob.name.endswith((' sill',' depth')) or ob.get('behind_rails')): mask=1
             colour=bytes.fromhex('FFFFFF' if c==paint else c)+bytes([mask])
             matrix=mat.to_3x3().inverted_safe().transposed()
             normals=[xyz((matrix@n.vector).normalized()) for n in m.corner_normals]
@@ -72,22 +77,23 @@ with partial.open('wb') as f:
             if tree:
                 for idx,v in enumerate(m.vertices):
                     ao=visibility(tree,mat@v.co,(matrix@v.normal).normalized())
-                    if 'rolled lip' in ob.name or 'chimney' in ob.name: ao=.96+.04*ao
-                    if 'chimney well' in ob.name: ao=.49
-                    if 'boiler' in ob.name: ao=.48+.52*ao
+                    if 'chimney' in ob.name: ao=.96+.04*ao
+                    if 'boiler' in ob.name: ao=.45+.55*ao
                     if 'glass' in ob.name: ao=.90
                     if 'honey lamp' in ob.name: ao=1
                     if key=="Engine":
                         # Moving parts should not carry a baked crank shadow.
                         if ob.get("drive") or "cylinder" in ob.name: ao=.92+.08*ao
-                        elif "chimney well" not in ob.name: ao=.27+.73*ao
+                        else: ao=.12+.88*ao
                         ao*=ob.get("tone",1.0)
                     colors[idx]=bytes(round(a*ao) for a in colour[:3])+colour[3:]
             pos=[xyz((mat@v.co)*.01) for v in m.vertices]
+            # The low three bits drive the crank. Static finishes occupy the upper five.
+            engine_tag=bytes([ob.get('drive',0) | (ob.get('surface',0)<<3)])
             for t in m.loop_triangles:
                 for li in reversed(t.loops):
                     k=struct.pack('<6f',*pos[m.loops[li].vertex_index],*normals[li])+colors[m.loops[li].vertex_index]
-                    if key=="Engine": k+=bytes([ob.get('drive',0)])
+                    if key=="Engine": k+=engine_tag
                     indices.append(verts.setdefault(k,len(verts)))
             ev.to_mesh_clear()
         print(key,len(verts),len(indices)//3)

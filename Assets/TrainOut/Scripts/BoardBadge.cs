@@ -106,7 +106,7 @@ namespace TrainOut
             }
             foreach(var t in board.Tracks)
             {
-                bool visible=!board.Hidden(t) && !board.Empty(t);
+                bool visible=!board.Hidden(t) && (t==queuedRail || !board.Empty(t));
                 Paths[t].gameObject.SetActive(visible);
                 portals[t].Root.gameObject.SetActive(visible || portals[t].Rolling);
                 if(rocks.TryGetValue(t,out var rock)) rock.Sync(visible,t.Gate-count);
@@ -126,7 +126,7 @@ namespace TrainOut
             }
         }
 
-        internal void HitBarrier(Piece train,Track track,Camera lens)
+        internal void HitBarrier(Piece train,Track track,Camera lens,bool productive=false)
         {
             if(track.Lock!=0) keys[track.Lock].Impact();
             else if(board.Ferry?.Crossing.Track==track)
@@ -135,6 +135,7 @@ namespace TrainOut
                 return;
             }
             else rocks[track].Impact();
+            if(productive) return;
             var point=Vector2.Lerp(track.At(track.BarrierStop),track.BarrierCentre,.5f);
             ShowMark(train,false,point,0,lens);
         }

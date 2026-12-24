@@ -26,9 +26,13 @@ namespace TrainOut
         }
         public Puzzle Board { get; private set; }
         const string ResumeKey="TrainOut.ResumeLevel.v1";
+        const string NightKey="TrainOut.NightMode.v1";
+        public bool NightMode {get;private set;}
+        public Vector2 ThemeButton=>hud.ThemeScreen;
         bool saveProgress;
         int level;
-        Vector2 frameCentre,focus,dragStart;
+        Vector2 frameCentre,focus,previousMouse;
+        Vector2? mousePress;
         float magnification=1;
         readonly Dictionary<int,Vector2> fingers=new Dictionary<int,Vector2>();
         bool navigating;
@@ -42,24 +46,27 @@ namespace TrainOut
             public readonly Piece Train;
             public readonly Move Plan;
             public bool HitBarrier;
+            public readonly bool PedalReturn;
             public readonly CableImpact Impact;
             public readonly CableTow Tow;
             public float Elapsed;
             public readonly float EndTime;
-            public Motion(Piece train,Move plan,bool docking=false,float startDistance=0)
+            public Motion(Piece train,Move plan,bool docking=false,float startDistance=0,float pace=1)
             {
                 Train=train;
                 Plan=plan;
+                PedalReturn=train.Circuit?.Driver==train && train.Circuit.TriggersReturn(plan);
                 if(plan.WireIndex>=0)
                     Impact=new CableImpact(train,plan,1.48f*plan.Distance/CableTow.TravelSeconds(plan.Distance));
-                Tow=new CableTow(train,plan,Impact,startDistance,docking);
+                Tow=new CableTow(train,plan,Impact,startDistance,docking,pace);
                 if(docking)
                 {
                     EndTime=Tow.TravelTime+RailFerry.LockTime;
                     return;
                 }
                 EndTime=Tow.TravelTime+Tow.Duration;
-                if(plan.Clear && train.Partner==null) EndTime+=CableGuide.RunInTime;
+                if(plan.Clear && train.Passage!=null) EndTime+=PortalRoute.FollowTime-Tow.Duration;
+                else if(plan.Clear && train.Partner==null) EndTime+=CableGuide.RunInTime+(train.HasReel ? .125f : 0);
             }
 
             public bool CanFollow(Move next)
@@ -75,8 +82,8 @@ namespace TrainOut
 
         readonly List<Motion> active=new List<Motion>();
         readonly List<Piece> waiting=new List<Piece>();
-        public int MovingCount=>active.Count;
-        public bool Busy=>active.Count>0 || waiting.Count>0 || field?.OpeningGarage==true ||
+        public int MovingCount=>active.Count+(Board?.Rewind?.Moving==true ? 1 : 0);
+        public bool Busy=>MovingCount>0 || waiting.Count>0 || field?.OpeningGarage==true ||
                           field?.OpeningLayer==true || field?.TurningKey==true || field?.RollingRails==true;
         public float CableDeflection
         {
@@ -90,8 +97,9 @@ namespace TrainOut
         public Vector2 PositionOf(Piece train)
         {
             foreach(var m in active)
-                if(m.Train==train) return train.Position(m.Tow.Distance);
-            if(train.Gone) return train.Track.Exit;
+                if(m.Train==train) return train.Passage?.Position(m.Tow.Distance)??train.Position(m.Tow.Distance);
+            if(train.Gone) return train.Passage?.Destination.Exit??train.Track.Exit;
+            if(Board.Rewind?.Engine==train) return Board.Rewind.Position;
             return Board.Ferry?.Carrier==train && Board.Ferry.Docked ? Board.Ferry.Centre : train.Home;
         }
         public float TotalSeconds=>Board.Seconds;
@@ -102,11 +110,15 @@ namespace TrainOut
             if(!models || !finish || !contact) return;
             // ExecuteAlways also runs during scene previews and editor checks.
             saveProgress=Application.IsPlaying(gameObject);
+            NightMode=PlayerPrefs.GetInt(NightKey,0)!=0;
+            int start=initialLevel;
 #if UNITY_EDITOR
-            if(initialLevel!=0) saveProgress=false;
+            int preview=EditorTestLevel;
+            if(preview>0) start=preview-1;
+            if(preview>0 || initialLevel!=0) saveProgress=false;
 #endif
             if(Application.IsPlaying(gameObject)) sound=new ToySound(transform);
-            Load(saveProgress ? PlayerPrefs.GetInt(ResumeKey,0) : initialLevel);
+            Load(saveProgress ? PlayerPrefs.GetInt(ResumeKey,0) : start);
         }
 
         void SaveLevel(int index)
@@ -140,13 +152,36 @@ namespace TrainOut
         }
         public void Load(int number)
         {
+            LoadBoard(number,Layouts.Get(Mathf.Clamp(number,0,Layouts.Count-1)));
+        }
+#if UNITY_EDITOR
+        // The picker uses the same 1-based numbers as the HUD. Zero means normal startup.
+        const string TestLevelKey="TrainOut.Editor.TestLevel";
+        public static int EditorTestLevel
+        {
+            get=>UnityEditor.SessionState.GetInt(TestLevelKey,0);
+            set=>UnityEditor.SessionState.SetInt(TestLevelKey,Mathf.Clamp(value,0,Layouts.Count));
+        }
+        public int EditorLevel=>level+1;
+        public void TestLevel(int number)
+        {
+            if(number<1 || number>Layouts.Count) return;
+            saveProgress=false;
+            EditorTestLevel=number;
+            Load(number-1);
+            seenHint[level]=false;
+        }
+
+        public void LoadFixture(int index,Puzzle puzzle)=>LoadBoard(index,puzzle);
+#endif
+        void LoadBoard(int number,Puzzle puzzle)
+        {
             Clean();
             magnification=1;
-            fingers.Clear();
-            navigating=false;
+            CancelNavigation();
             level=Mathf.Clamp(number,0,Layouts.Count-1);
             focus=Vector2.zero;
-            Board=Layouts.Get(level);
+            Board=puzzle;
             lens=GetComponent<Camera>();
             lens.orthographic=true;
             lens.clearFlags=CameraClearFlags.SolidColor;
@@ -166,9 +201,12 @@ namespace TrainOut
             ClearSuggestion();
             State=Mode.Ready;
             field.MeasureBoard(world);
-            hud=new Dashboard(kit,lens,level+1);
+            hud=new Dashboard(kit,lens,level+1,Board.Ferry!=null);
             hud.Show(remaining,Lives);
+            hud.SetNight(NightMode);
             Fit();
+            if(Board.Rewind!=null) field.TickRewind(0,lens,true);
+            field.SetHeadlights(NightMode);
             sound?.Reset();
             kit.Sound=sound;
         }
@@ -192,7 +230,10 @@ namespace TrainOut
         // Keep the point underneath the cursor or pinch centre stationary.
         public void Navigate(Vector2 previous,Vector2 current,float ratio)
         {
-            if(level+1<Layouts.ZoomLevel || State!=Mode.Ready && State!=Mode.Running) return;
+#if !UNITY_EDITOR
+            if(level+1<Layouts.ZoomLevel) return;
+#endif
+            if(Modal) return;
             hintTime=10;
             float next=Mathf.Clamp(magnification*ratio,1,3.5f);
             var centre=lens.pixelRect.center;
@@ -206,21 +247,108 @@ namespace TrainOut
             Fit();
         }
 
+#if UNITY_EDITOR
+        // Reuse the game camera and its HUD compensation, including in edit mode.
+        public void PreviewZoom(float scale)
+        {
+            if(kit==null || Modal) return;
+            var centre=lens.pixelRect.center;
+            Navigate(centre,centre,scale/magnification);
+        }
+
+        void ZoomShortcuts()
+        {
+            if(Input.GetKeyDown(KeyCode.Alpha0) || Input.GetKeyDown(KeyCode.Keypad0))
+            {
+                PreviewZoom(1);
+                return;
+            }
+            bool closer=Input.GetKeyDown(KeyCode.Equals) || Input.GetKeyDown(KeyCode.Plus) || Input.GetKeyDown(KeyCode.KeypadPlus);
+            bool farther=Input.GetKeyDown(KeyCode.Minus) || Input.GetKeyDown(KeyCode.KeypadMinus);
+            if(closer==farther) return;
+            Vector2 anchor=Input.mousePosition;
+            if(!lens.pixelRect.Contains(anchor)) anchor=lens.pixelRect.center;
+            Navigate(anchor,anchor,closer ? 1.25f : .8f);
+        }
+#endif
+
         // Use the same finger-sized targets on sparse and dense boards.
         // Limit scaling on tablets and short editor windows.
         float TouchScale=>Mathf.Min(lens.pixelWidth/390f,lens.pixelHeight/720f);
+        void CancelNavigation()
+        {
+            fingers.Clear();
+            mousePress=null;
+            navigating=false;
+        }
+
+        void OnApplicationFocus(bool focused)
+        {
+            if(!focused) CancelNavigation();
+        }
+
+        // Once a pan starts, lifting over a train (even the original one)
+        // must not count as a tap. A remaining finger can continue a pinch.
+        void PanPointer(Vector2 start,Vector2 previous,Vector2 current)
+        {
+            if(magnification<=1) return;
+            if(!navigating)
+            {
+                float threshold=6*TouchScale;
+                if((current-start).sqrMagnitude<=threshold*threshold) return;
+                navigating=true;
+                previous=start;
+            }
+            if(previous!=current) Navigate(previous,current,1);
+        }
+
+        void MouseInput()
+        {
+            Vector2 mouse=Input.mousePosition;
+            float wheel=Input.mouseScrollDelta.y;
+            bool right=Input.GetMouseButton(1);
+            bool down=Input.GetMouseButtonDown(0),up=Input.GetMouseButtonUp(0);
+            if(wheel!=0) Navigate(mouse,mouse,Mathf.Exp(.15f*wheel));
+            if(right || wheel!=0)
+            {
+                CancelNavigation();
+                if(right && !Input.GetMouseButtonDown(1)) Navigate(previousMouse,mouse,1);
+            }
+            else if(down || up || Input.GetMouseButton(0)) PrimaryMouse(mouse,down,up);
+            else if(mousePress.HasValue || fingers.Count!=0) CancelNavigation();
+            previousMouse=mouse;
+        }
+
+        void PrimaryMouse(Vector2 mouse,bool down,bool up)
+        {
+            if(down)
+            {
+                if(magnification<=1) { Tap(mouse); return; }
+                mousePress=mouse;
+            }
+            if(!mousePress.HasValue) return;
+            var start=mousePress.Value;
+            PanPointer(start,previousMouse,mouse);
+            if(!up) return;
+            mousePress=null;
+            if(!navigating) Tap(start);
+            navigating=false;
+        }
+
         void TouchInput()
         {
+            if(mousePress.HasValue) CancelNavigation();
             float scale=TouchScale;
             float drag=6*scale, tap=10*scale;
+            bool allowNavigation=level+1>=Layouts.ZoomLevel || magnification>1;
             for(int i=0;i<Input.touchCount;i++)
             {
                 var t=Input.GetTouch(i);
                 if(t.phase!=TouchPhase.Began) continue;
-                if(level+1<Layouts.ZoomLevel) Tap(t.position);
+                if(!allowNavigation) Tap(t.position);
                 else fingers[t.fingerId]=t.position;
             }
-            if(level+1<Layouts.ZoomLevel) return;
+            if(!allowNavigation) return;
             // Only a real drag starts navigation. Two quick taps still
             // dispatch two trains, even when the fingers overlap in time.
             if(Input.touchCount>=2)
@@ -238,6 +366,12 @@ namespace TrainOut
                             Vector2.Distance(a.position,b.position)/Mathf.Max(1,Vector2.Distance(u,v)));
                     }
                 }
+            }
+            else
+            {
+                var t=Input.GetTouch(0);
+                if(t.phase!=TouchPhase.Canceled && fingers.TryGetValue(t.fingerId,out var start))
+                    PanPointer(start,t.position-t.deltaPosition,t.position);
             }
             for(int i=0;i<Input.touchCount;i++)
             {
@@ -259,24 +393,16 @@ namespace TrainOut
             int jump=Input.GetKeyDown(KeyCode.RightArrow) ? 1 : Input.GetKeyDown(KeyCode.LeftArrow) ? -1 : 0;
             if(jump!=0)
             {
-                saveProgress=false;
-                Load((level+jump+Layouts.Count)%Layouts.Count);
+                TestLevel((level+jump+Layouts.Count)%Layouts.Count+1);
                 return;
             }
+            if(!Modal) ZoomShortcuts();
 #endif
             if(Input.GetKeyDown(KeyCode.Escape)) Pause();
             if(Input.GetKeyDown(KeyCode.R)) { Load(level); return; }
             if(Modal) PanelInput();
             else if(Input.touchCount>0) TouchInput();
-            else
-            {
-                Vector2 mouse=Input.mousePosition;
-                float wheel=Input.mouseScrollDelta.y;
-                if(wheel!=0) Navigate(mouse,mouse,Mathf.Exp(.15f*wheel));
-                if(Input.GetMouseButtonDown(1)) dragStart=mouse;
-                if(Input.GetMouseButton(1)) { Navigate(dragStart,mouse,1); dragStart=mouse; }
-                if(Input.GetMouseButtonDown(0)) Tap(mouse);
-            }
+            else MouseInput();
             Step(Time.deltaTime);
         }
         public void Pause()
@@ -284,8 +410,7 @@ namespace TrainOut
             if(State==Mode.Paused) State=!Busy && remaining==TotalSeconds ? Mode.Ready : Mode.Running;
             else if(State==Mode.Ready || State==Mode.Running) State=Mode.Paused;
             else return;
-            fingers.Clear();
-            navigating=false;
+            CancelNavigation();
             ResetButtons();
             panelTime=0;
             sound?.Pause(State==Mode.Paused);
@@ -303,7 +428,8 @@ namespace TrainOut
             hintRemaining=0;
         }
 
-        Vector2 HintTarget(Piece train)=>Board.Ferry?.Carrier==train ? train.Home+RailFerry.EngineOffset : train.Home;
+        Vector2 HintTarget(Piece train)=>Board.Rewind?.NeedsRewind==true && Board.Rewind.Engine==train
+            ? Board.Rewind.Button : Board.Ferry?.Carrier==train ? train.Home+RailFerry.EngineOffset : train.Home;
 
         void SuggestMove()
         {
@@ -314,7 +440,8 @@ namespace TrainOut
             Piece fallback=null;
             foreach(var p in Board.Pieces)
             {
-                if(p.Gone || p.Follower || !Board.Probe(p).Clear) continue;
+                bool reverse=Board.Rewind?.NeedsRewind==true && p==Board.Rewind.Engine && !Board.Hidden(p.Track);
+                if(p.Gone || p.Follower || (!reverse && !Board.SafeMove(p))) continue;
                 if(fallback==null) fallback=p;
                 if(!area.Contains((Vector2)lens.WorldToViewportPoint(Playfield.At(HintTarget(p))))) continue;
                 SuggestedTrain=p;
@@ -333,6 +460,20 @@ namespace TrainOut
         public void Tap(Vector2 screen)
         {
             if(State!=Mode.Ready && State!=Mode.Running) return;
+            if(hud.ThemeHit(screen))
+            {
+                NightMode=!NightMode;
+                hud.SetNight(NightMode);
+                field.SetHeadlights(NightMode);
+                hud.Fit();
+                sound?.Play(Cue.Button);
+                if(Application.IsPlaying(gameObject))
+                {
+                    PlayerPrefs.SetInt(NightKey,NightMode ? 1 : 0);
+                    PlayerPrefs.Save();
+                }
+                return;
+            }
             if(hud.HintHit(screen))
             {
                 if(Lives<=0 || remaining<=0 || Board.Won) return;
@@ -343,17 +484,27 @@ namespace TrainOut
                 else SuggestMove();
                 return;
             }
-            var target=PickTarget(screen,out bool gear);
+            var target=PickTarget(screen,out bool gear,out bool pad);
             if(gear) Pause();
+            else if(pad && target!=null && target.HasReel && !Board.Rewind.Crossing.Gone)
+            {
+                if(Busy || Board.Hidden(target.Track) || !Board.Rewind.NeedsRewind || Lives==0 || remaining<=0) return;
+                ClearSuggestion();
+                sound?.Play(Cue.Button);
+                Board.Rewind.Begin();
+                State=Mode.Running;
+            }
             else if(target!=null) Launch(target);
         }
 
         // Resolve a tap without changing state, so editor checks can also
         // sample the edges and overlaps of every target on the current board.
-        public Piece PickTarget(Vector2 screen,out bool gear)
+        public Piece PickTarget(Vector2 screen,out bool gear)=>PickTarget(screen,out gear,out _);
+        Piece PickTarget(Vector2 screen,out bool gear,out bool padHit)
         {
+            padHit=false;
             gear=false;
-            if(!lens.pixelRect.Contains(screen) || hud.HintHit(screen)) return null;
+            if(!lens.pixelRect.Contains(screen) || hud.ThemeHit(screen) || hud.HintHit(screen)) return null;
             var axis=lens.transform;
             var offset=lens.ScreenPointToRay(screen).origin-axis.position;
             var point=new Vector2(582+Vector3.Dot(offset,axis.right)*100,
@@ -367,13 +518,14 @@ namespace TrainOut
             var half=new Vector2(halfHeight*lens.aspect,halfHeight);
             var centre=new Vector2(582,675.5f)+frameCentre+focus;
             Piece best=null;
-            bool direct=false;
+            bool direct=false,controller=false;
             float distance=float.PositiveInfinity;
             void Consider(Piece piece,Vector2 target,bool pad)
             {
                 var delta=point-target;
                 float d=delta.sqrMagnitude;
-                bool hit=pad ? Mathf.Abs(delta.x)<=48 && Mathf.Abs(delta.y)<=28 : d<=71*71*piece.Track.Gauge*piece.Track.Gauge;
+                bool hit=pad ? Mathf.Abs(delta.x)<=(piece.HasReel ? 99 : 48) && Mathf.Abs(delta.y)<=(piece.HasReel ? 65 : 28)
+                             : d<=71*71*piece.Track.Gauge*piece.Track.Gauge;
                 // A near miss must never steal a direct hit or pick an
                 // offscreen target when the player has zoomed in.
                 if(!hit)
@@ -384,6 +536,7 @@ namespace TrainOut
                 }
                 if(hit==direct && d>=distance) return;
                 best=piece;
+                controller=pad;
                 direct=hit;
                 distance=d;
             }
@@ -397,10 +550,11 @@ namespace TrainOut
                     Consider(item,position+RailFerry.EngineOffset,false);
                     Consider(item,position+Vector2.right*Mathf.Clamp(point.x-position.x,-78,78),false);
                 }
-                if(item.Departing || item.Partner!=null) continue;
+                if(item.Departing || !item.HasController) continue;
                 var pad=Playfield.PadCentre(item);
                 if(!field.CoveredAt(item.Track,pad)) Consider(item,pad,true);
             }
+            padHit=controller;
             if(!direct && !nearHeader && level+1>=Layouts.LinkedLevel)
             {
                 float cableRadius=Mathf.Max(35.5f,radius*.5f);
@@ -426,7 +580,14 @@ namespace TrainOut
         {
             if(train.Gone || remaining<=0 || Lives<=0 || State!=Mode.Ready && State!=Mode.Running) return;
             if(train.Follower) train=train.Partner;
+            if(train.Automatic)
+            {
+                if(!Busy) field.PointToPedal(train.Circuit);
+                return;
+            }
+            if(train.Circuit!=null && train.Circuit.Powered && !train.Circuit.Receiver.Gone) return;
             if(Board.Ferry?.Carrier==train && Board.Ferry.Docked) return;
+            if(train.HasReel && Board.Rewind.Moving) return;
             if(field.CoveredAt(train.Track,train.Home)) return;
             if(waiting.Contains(train)) return;
             if(blockedPairs.TryGetValue(train,out var retry) && remaining>retry) return;
@@ -450,9 +611,14 @@ namespace TrainOut
         bool CanStart(Piece train,Move plan)
         {
             // A tap after the key train exits can wait for the shackle to clear.
-            if(field.Unlocking(train.Track)) return false;
+            if(field.Unlocking(train.Track) || (train.Passage!=null && field.Unlocking(train.Passage.Destination))) return false;
             // Queue the second tap until both catches have seated or a recoil has ended.
-            if(Board.Ferry!=null && active.Count>0) return false;
+            if(!train.Automatic && (Board.Ferry!=null || Board.Passage!=null) && active.Count>0) return false;
+            if(Board.Rewind!=null && (Board.Rewind.Moving || active.Count>0)) return false;
+            // Queue taps that would change a cable underneath an in-flight move.
+            if(Board.Hook!=null)
+                foreach(var m in active)
+                    if(Board.Hook.Interacts(train,m.Train)) return false;
             foreach(var m in active)
             {
                 // Only one animation can drive a given chassis or cable.
@@ -497,7 +663,9 @@ namespace TrainOut
                     mate.Departing=plan.Clear;
                 }
                 train.Departing=plan.Clear;
-                active.Add(new Motion(train,plan,Board.Ferry?.Carrier==train));
+                // Leave time for the player to follow the light before the red engine exits.
+                float pace=train.Circuit==null ? 1 : train.Automatic ? (train.Passage==null ? 1.6f : 1) : 2.35f;
+                active.Add(new Motion(train,plan,Board.Ferry?.Carrier==train,pace:pace));
                 // Step iterates backwards. Pose the follower before drawing
                 // the single cable from the two current rear sockets.
                 if(mate!=null)
@@ -528,7 +696,13 @@ namespace TrainOut
         {
             sound?.Tick(dt);
             if(State==Mode.Paused) panelTime+=dt*AnimationSpeed;
-            else StepBoard(dt);
+            else
+            {
+                // Include the last motion frame, then reuse the stationary light mesh.
+                bool moving=NightMode && Busy;
+                StepBoard(dt);
+                if(NightMode && (moving || Busy)) field.UpdateHeadlights();
+            }
             if(sound!=null) DrawUI(dt);
         }
 
@@ -542,6 +716,9 @@ namespace TrainOut
             if(SuggestedTrain!=null && (hintRemaining-=dt)<=0) ClearSuggestion();
             if(sound!=null && (State==Mode.Won || State==Mode.Lost)) AnimatePanel(animationDt);
             if(State==Mode.Ready || State==Mode.Running) field.UpdateFeedback(animationDt);
+            if(Board.Rewind!=null && (State==Mode.Ready || State==Mode.Running))
+                field.TickRewind(animationDt,lens,active.Count==0);
+            if(Board.Pedal!=null && State==Mode.Ready) field.TickPedal(animationDt);
             if(State!=Mode.Running) return;
             if(!Board.Won)
             {
@@ -567,19 +744,13 @@ namespace TrainOut
                     motion=active[i]=new Motion(train,next);
                     motion.Elapsed=motion.Tow.TimeAtDistance(distance);
                 }
-                float step=animationDt;
-                if(Board.Ferry?.Crossing==motion.Train && motion.Plan.Clear)
-                {
-                    // Slow down over the joint so the two layers read as a bridge.
-                    float offset=Mathf.Abs(motion.Train.Position(motion.Tow.Distance).x-Board.Ferry.Centre.x);
-                    step*=Mathf.SmoothStep(.42f,1,Mathf.InverseLerp(38,RailFerry.HalfGap+42,offset));
-                }
-                motion.Elapsed+=step;
+                motion.Elapsed+=animationDt;
                 Animate(motion);
                 if(motion.Elapsed<motion.EndTime) continue;
                 Finish(motion);
                 active.RemoveAt(i);
             }
+            if(Board.Pedal!=null) field.TickPedal(animationDt);
             hud.Show(remaining,Lives);
             if(Lives==0 || remaining<=0) waiting.Clear();
             else Dispatch();
@@ -630,11 +801,11 @@ namespace TrainOut
                         motion.HitBarrier=true;
                         if(!moving.Follower)
                         {
-                            field.HitBarrier(moving,plan.Barrier,lens);
-                            LoseLife();
+                            field.HitBarrier(moving,plan.Barrier,lens,motion.PedalReturn);
+                            if(!motion.PedalReturn) LoseLife();
                         }
                     }
-                    field.Tint(moving,kick*.4f);
+                    if(!motion.PedalReturn) field.Tint(moving,kick*.4f);
                 }
                 else if(after>0)
                 {
@@ -648,11 +819,23 @@ namespace TrainOut
                 }
             }
             float runOut=plan.Clear && !tow.Docking ? tow.RunOut(after) : 0;
+            if(moving.Passage!=null)
+            {
+                field.Traverse(moving.Passage,tow,motion.Elapsed,after,runOut,lift);
+                if(impact!=null && after>0 && after<=CableImpact.PressTime+CableImpact.Hold)
+                    field.MarkBlock(moving,plan,impact,after,lens);
+                return;
+            }
             var position=plan.Clear ? field.EnterTunnel(moving,tow.Distance,runOut)
                                     : moving.Position(tow.Distance);
             v.Chassis.position=v.Home+Playfield.At(position)-Playfield.At(moving.Home)+Vector3.up*lift;
             // Absolute travel reverses the crank on recoil and freezes on pause.
             field.Drive(moving,tow,motion.Elapsed,runOut);
+            if(moving.Circuit?.Driver==moving && (plan.Clear || motion.PedalReturn) && moving.Circuit.Advance(tow))
+                waiting.Add(moving.Circuit.Receiver);
+            if(moving.HasReel && Board.Rewind.Parked) field.PayOut(tow.Distance);
+            if(Board.Hook?.Carrier==moving && plan.Clear)
+                field.MoveHook(motion.Elapsed,tow.Distance+runOut,lens);
             if(tow.Docking)
             {
                 field.Latch(after,tow.StepSeconds);
@@ -684,7 +867,11 @@ namespace TrainOut
                 // The player can close the app during the last rail roll,
                 // before the victory panel or its Next button is visible.
                 if(Board.Won) SaveLevel(level+1);
+                if(moving.Automatic && moving.Circuit.Driver.Gone && Board.Empty(moving.Circuit.Driver.Track))
+                    field.StartRoll(moving.Circuit.Driver.Track);
                 if(Board.Empty(moving.Track)) field.StartRoll(moving.Track);
+                else if(moving.Passage!=null && Board.Empty(moving.Passage.Destination))
+                    field.StartRoll(moving.Passage.Destination);
                 field.Sync();
             }
             else
