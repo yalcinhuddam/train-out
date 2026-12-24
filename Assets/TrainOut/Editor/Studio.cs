@@ -11,6 +11,8 @@ namespace TrainOut.EditorTools
     public static class Studio
     {
         public const string PathToScene="Assets/TrainOut/Scenes/TrainOut.unity";
+        // Sample authored poses at the same animation times across playback speeds.
+        static void StepAnimation(TrainGame game,float seconds)=>game.Step(seconds/TrainGame.AnimationSpeed);
         [InitializeOnLoadMethod]
         static void StartHere()
         {
@@ -53,8 +55,8 @@ namespace TrainOut.EditorTools
             EditorSceneManager.OpenScene(PathToScene);
             var game=UnityEngine.Object.FindAnyObjectByType<TrainGame>();
             var cam=game.GetComponent<Camera>();
-            game.Load(5);
-            Photo(cam,"Level6");
+            game.Load(Layouts.IndexOf(6));
+            Photo(cam,"Level"+(Layouts.IndexOf(6)+1));
             var target=game.Board.Pieces[5];
             var displayed=UnityEngine.Object.FindObjectsByType<MeshRenderer>();
             var props=new MaterialPropertyBlock();
@@ -68,6 +70,19 @@ namespace TrainOut.EditorTools
             if(!counter || !counter.sharedMaterial.shader.isSupported || !counter.sharedMaterial.mainTexture ||
                !counter.sharedMaterial.GetTexture("_Digits"))
                 throw new InvalidOperationException("Missing ice artwork or shader");
+            var face=counter.transform;
+            var rest=face.localPosition;
+            game.Launch(target);
+            StepAnimation(game,.04f);
+            var first=face.localPosition;
+            game.Pause(); game.Step(1); game.Pause();
+            if(first.x<=rest.x || face.localPosition!=first) throw new InvalidOperationException("Ice shake or pause");
+            StepAnimation(game,.07f);
+            if(face.localPosition.x>=rest.x) throw new InvalidOperationException("Ice shake reversal");
+            StepAnimation(game,.30f);
+            if(face.localPosition!=rest || face.localRotation!=Quaternion.identity || game.Busy ||
+                game.Lives!=3 || game.Board.Frozen(target)!=5 || game.PositionOf(target)!=target.Home)
+                throw new InvalidOperationException("Ice shake changed puzzle or did not settle");
             void Detail(string suffix)
             {
                 Photo(cam,"Ice"+suffix,720,620,target.Home);
@@ -97,16 +112,30 @@ namespace TrainOut.EditorTools
             for(int step=0;step<360 && game.Busy;step++) game.Step(1/120f);
             if(!game.Board.Won || game.Lives!=3) throw new InvalidOperationException("Thawed train");
             Debug.Log("Validation passed • ice shell, countdown, breakup, cleanup and train exit");
-            game.Load(25);
-            Photo(cam,"Level26");
-            game.Load(31);
-            Photo(cam,"Level32");
+            game.Load(Layouts.IndexOf(26));
+            Photo(cam,"Level"+(Layouts.IndexOf(26)+1));
+            game.Load(Layouts.IndexOf(32));
+            Photo(cam,"Level"+(Layouts.IndexOf(32)+1));
             game.Load(0);
         }
 
         public static void CheckRock(TrainGame game)
         {
-            game.Load(9);
+            game.Load(Layouts.IndexOf(10));
+            var test=game.Board.Pieces.Find(p=>p.Track.Gate==4);
+            var move=game.Board.Probe(test);
+            if(move.Barrier!=test.Track || move.Distance<=0) throw new InvalidOperationException("Missing rock contact");
+            game.Launch(test);
+            float peak=0;
+            for(int frame=0;frame<480 && game.Busy;frame++)
+            {
+                game.Step(1/120f);
+                peak=Mathf.Max(peak,Vector2.Distance(test.Home,game.PositionOf(test)));
+            }
+            if(game.Busy || test.Gone || game.Lives!=2 || game.Board.Cleared!=0 ||
+                Mathf.Abs(peak-move.Distance)>.1f || game.PositionOf(test)!=test.Home)
+                throw new InvalidOperationException("Rock collision, single life cost and recoil");
+            game.Load(Layouts.IndexOf(10));
             var pieces=game.Board.Pieces;
             var red=pieces.Find(p=>p.Track.Gate==4);
             var stone=GameObject.Find("Boulder").GetComponent<MeshRenderer>();
@@ -123,8 +152,7 @@ namespace TrainOut.EditorTools
                 if(!stone.gameObject.activeInHierarchy || !stone.sharedMaterial.shader.isSupported ||
                     stone.sharedMaterial.GetFloat("_Damage")!=i || counter.sharedMesh.name!="Digit"+(4-i))
                     throw new InvalidOperationException("Wrong rock stage "+i);
-                game.Launch(red);
-                if(game.MovingCount!=0 || game.Lives!=3) throw new InvalidOperationException("Premature gate opening");
+                if(game.Board.Probe(red).Barrier!=red.Track) throw new InvalidOperationException("Premature gate opening");
                 Clear(pieces[i]);
             }
             var fragment=GameObject.Find("Rock fragment");
@@ -147,7 +175,7 @@ namespace TrainOut.EditorTools
 
         public static void CheckGarage(TrainGame game)
         {
-            game.Load(14);
+            game.Load(Layouts.IndexOf(15));
             var pieces=game.Board.Pieces;
             var door=GameObject.Find("Garage door");
             var digit=door.transform.Find("Garage countdown/Digit3").GetComponent<MeshFilter>();
@@ -181,7 +209,7 @@ namespace TrainOut.EditorTools
 
         public static void CheckLayers(TrainGame game)
         {
-            game.Load(49);
+            game.Load(Layouts.IndexOf(50));
             var board=game.Board;
             var panel=board.Shutters.Find(s=>s.Top!=null);
             var deck=GameObject.Find("Blue layer deck");
@@ -200,7 +228,7 @@ namespace TrainOut.EditorTools
                 for(int n=0;n<600 && game.MovingCount>0;n++) game.Step(1/120f);
                 if(!board.Pieces[i].Gone) throw new InvalidOperationException("Layer exit "+i);
             }
-            game.Step(.46f);
+            StepAnimation(game,.46f);
             float slide=lid.GetFloat("_Slide");
             if(!game.Busy || Mathf.Abs(slide-.5f)>.01f || lower.localPosition.y>=0)
                 throw new InvalidOperationException("Layer did not split at the centre");
@@ -209,7 +237,7 @@ namespace TrainOut.EditorTools
             if(game.MovingCount!=0) throw new InvalidOperationException("Launch through moving deck");
             game.Pause(); game.Step(1); game.Pause();
             if(slide!=lid.GetFloat("_Slide")) throw new InvalidOperationException("Layer moved during pause");
-            game.Step(.5f);
+            StepAnimation(game,.5f);
             if(game.Busy || deck.activeSelf || !tray.activeSelf || lower.localPosition!=Vector3.zero)
                 throw new InvalidOperationException("Layer did not settle");
             game.Launch(next);
@@ -219,14 +247,26 @@ namespace TrainOut.EditorTools
 
         public static void CheckKeys(TrainGame game)
         {
-            game.Load(19);
+            game.Load(Layouts.IndexOf(20));
+            var blue=game.Board.Pieces[0];
+            var move=game.Board.Probe(blue);
+            if(move.Barrier!=blue.Track || move.Distance<=0) throw new InvalidOperationException("Missing lock contact");
+            game.Launch(blue);
+            StepAnimation(game,CableTow.TravelSeconds(move.Distance)-.005f);
+            if(game.Lives!=3 || game.MovingCount!=1) throw new InvalidOperationException("Early lock impact");
+            StepAnimation(game,.015f);
+            if(game.Lives!=2 || Vector2.Distance(game.PositionOf(blue),blue.Position(move.Distance))>.1f)
+                throw new InvalidOperationException("Lock impact");
+            for(int n=0;n<480 && game.Busy;n++) game.Step(1/120f);
+            if(game.Busy || game.Lives!=2 || blue.Gone || game.PositionOf(blue)!=blue.Home ||
+                !game.Board.NeedsKey(blue.Track)) throw new InvalidOperationException("Lock recoil or premature unlock");
+
+            game.Load(Layouts.IndexOf(20));
             var pieces=game.Board.Pieces;
             var tip=GameObject.Find("Key 1").transform;
             var padlock=GameObject.Find("Padlock 1").transform;
             var hook=padlock.Find("Lock body/Shackle");
             var start=tip.position;
-            game.Launch(pieces[0]);
-            if(game.Busy || game.Lives!=3) throw new InvalidOperationException("Premature unlock");
             game.Launch(pieces[2]);
             for(int n=0;n<240 && tip.position==start;n++) game.Step(1/120f);
             var airborne=tip.position;
@@ -256,7 +296,7 @@ namespace TrainOut.EditorTools
             if(!opened || tip.gameObject.activeSelf || padlock.gameObject.activeSelf || !pieces[0].Gone || game.Lives!=3)
                 throw new InvalidOperationException("Key insertion, turn, release or queued exit");
 
-            game.Load(20);
+            game.Load(Layouts.IndexOf(21));
             pieces=game.Board.Pieces;
             game.Launch(pieces[2]); game.Launch(pieces[3]);
             if(game.MovingCount!=2) throw new InvalidOperationException("Concurrent key trains");
@@ -264,6 +304,37 @@ namespace TrainOut.EditorTools
             if(game.Busy || game.Lives!=3 || GameObject.Find("Padlock 1") || GameObject.Find("Padlock 2"))
                 throw new InvalidOperationException("Two simultaneous key flights");
             Debug.Log("Validation passed • timed key insertion, pause, release, queue and two colours");
+        }
+
+        public static void CheckImpactMarks(TrainGame game)
+        {
+            var cam=game.GetComponent<Camera>();
+            foreach(var sample in new[]{(level:3,index:0,count:1),(level:47,index:12,count:2),(level:60,index:3,count:2)})
+            {
+                int slot=Layouts.IndexOf(sample.level);
+                game.Load(slot);
+                var train=game.Board.Pieces[sample.index];
+                var move=game.Board.Probe(train);
+                if(move.WireIndex<0) throw new InvalidOperationException("Expected a cable obstruction");
+                var root=GameObject.Find("Train Out • "+(slot+1)).transform;
+                var centre=cam.pixelRect.center;
+                if(sample.level>3) game.Navigate(cam.WorldToScreenPoint(Playfield.At(move.WirePoint)),centre,2);
+                game.Launch(train);
+                StepAnimation(game,CableTow.TravelSeconds(move.Distance)-.005f);
+                if(root.Find("Impact cross")) throw new InvalidOperationException("Early impact marker");
+                for(int n=0;n<20;n++) StepAnimation(game,.008f);
+                var markers=Array.FindAll(root.GetComponentsInChildren<MeshRenderer>(),
+                    r=>r.enabled && r.name=="Impact cross");
+                if(markers.Length!=sample.count) throw new InvalidOperationException("Impact marks on "+sample.level);
+                var before=markers[0].transform.localScale;
+                game.Pause();game.Step(1);game.Pause();
+                if(!markers[0].enabled || markers[0].transform.localScale!=before)
+                    throw new InvalidOperationException("Impact animation during pause");
+                StepAnimation(game,.37f);
+                if(Array.Exists(markers,r=>r.enabled) || game.Lives!=2)
+                    throw new InvalidOperationException("Impact did not clear or charged twice");
+            }
+            Debug.Log("Validation passed • cable hit, two-cord snags, zoom, pause and marker cleanup");
         }
 
         public static void Check()
@@ -289,9 +360,9 @@ namespace TrainOut.EditorTools
             Tap(game.Board.Pieces[1]);
             Finish();
             Require(game.Board.Pieces[1].Gone && game.Lives==3,"portrait tap");
-            // In the full phone view a level 39 controller is only about
+            // In the full phone view a layout 39 controller is only about
             // 12 x 7 pixels. Probe empty space and both sides of overlaps.
-            game.Load(38);
+            game.Load(Layouts.IndexOf(39));
             var targets=new List<(Piece piece,Vector2 screen)>();
             foreach(var p in game.Board.Pieces)
             {
@@ -340,15 +411,15 @@ namespace TrainOut.EditorTools
             }
             void Finish()
             {
-                for(int n=0;n<1200 && game.Busy;n++) game.Step(1/120f);
+                for(int n=0;n<1200/TrainGame.AnimationSpeed && game.Busy;n++) game.Step(1/120f);
                 Require(game.MovingCount==0,"move completes");
                 // Long winding runs can use the whole travel budget. Allow
                 // the final coil and arch to finish on their own clock.
-                for(int n=0;n<120 && game.Busy;n++) game.Step(1/120f);
+                for(int n=0;n<120/TrainGame.AnimationSpeed && game.Busy;n++) game.Step(1/120f);
                 Require(!game.Busy,"exit effects complete");
             }
-            game.Tap(new Vector2(843,1351-49));
-            Require(game.State==TrainGame.Mode.Paused,"pause via gear");
+            game.Tap(game.PauseButton);
+            Require(game.State==TrainGame.Mode.Paused,"pause via HUD");
             game.Pause();
             // No frame or animation wait between taps, as on a multi-touch screen.
             var pair=game.Board.Pieces;
@@ -400,18 +471,27 @@ namespace TrainOut.EditorTools
                 Require(Vector3.Distance(Ring(cable,false),controller.TransformPoint(0,.01f,.30f))<.001f,
                     "lead meets controller sleeve");
             }
+            var padSurface=bluePad.GetComponent<MeshRenderer>();
+            float peakPress=0;
             float time=CableTow.TravelSeconds(blue.Run)-.04f;
             for(int i=0;i<24;i++)
             {
                 Require(Vector3.Distance(Ring(lead,true),blueBody.TransformPoint(Playfield.View.RearSocket))<.001f,
                     "lead follows rear of cab");
                 CheckJack(lead,bluePad);
-                game.Step(time/24);
+                StepAnimation(game,time/24);
+                padSurface.GetPropertyBlock(driveBlock);
+                peakPress=Mathf.Max(peakPress,driveBlock.GetFloat("_Button"));
                 engine.GetPropertyBlock(driveBlock);
                 ToyKit.DrivePose(Vector2.Distance(blue.Home,game.PositionOf(blue)),out var wheel,out var rod);
                 Require(Vector4.Distance(driveBlock.GetVector("_Wheel"),wheel)<.0001f &&
                         Vector4.Distance(driveBlock.GetVector("_Piston"),rod)<.0001f,"wheel and piston follow rail travel");
             }
+            padSurface.GetPropertyBlock(driveBlock);
+            Require(peakPress>.9f && Mathf.Abs(driveBlock.GetFloat("_Button"))<.001f,"controller press and release");
+            lead.GetComponent<MeshRenderer>().GetPropertyBlock(driveBlock);
+            float sweep=driveBlock.GetFloat("_Sweep");
+            Require(sweep>0 && sweep<1,"highlight travels along taut cable");
             for(int frame=0;frame<36;frame++)
             {
                 bool entered=false;
@@ -435,7 +515,7 @@ namespace TrainOut.EditorTools
             Require(blue.Gone && game.Busy && game.MovingCount==0,"rail rolls after collection");
             var rollMesh=GameObject.Find("Rolling rail").GetComponent<MeshFilter>().sharedMesh;
             var flat=rollMesh.bounds;
-            game.Step(.22f);
+            StepAnimation(game,.22f);
             var curled=rollMesh.bounds;
             Require(curled.size.y>flat.size.y+.3f && curled.max.x<flat.max.x-1 &&
                     Mathf.Abs(curled.min.x-flat.min.x)<.05f,"rail curls from the free end");
@@ -446,7 +526,7 @@ namespace TrainOut.EditorTools
                 "coil clears the arch");
             Debug.Log("Validation passed • controller enters first, roll direction, pause and cleanup");
 
-            game.Load(5);
+            game.Load(Layouts.IndexOf(6));
             var padTrain=game.Board.Pieces[1];
             var frozen=game.Board.Pieces[0];
             void PadTap(Piece p)=>game.Tap(cam.WorldToScreenPoint(Playfield.At(Playfield.PadCentre(p))));
@@ -455,14 +535,14 @@ namespace TrainOut.EditorTools
             PadTap(padTrain);
             Require(game.MovingCount==1,"controller starts engine");
             float travelTime=CableTow.TravelSeconds(padTrain.Run);
-            game.Step(travelTime-.075f);
+            StepAnimation(game,travelTime-.075f);
             var group=GameObject.Find("2 Sun");
             var carriage=group.transform.Find("Carriage");
             var body=carriage.GetComponentInChildren<MeshRenderer>();
             Require(carriage.gameObject.activeSelf && carriage.localScale==Vector3.one &&
                     body.sharedMaterial.IsKeywordEnabled("TRAIN_ENTRY"),"full-size engine at tunnel mouth");
             var approach=carriage.position;
-            game.Step(.095f);
+            StepAnimation(game,.095f);
             Require(carriage.gameObject.activeSelf && carriage.localScale==Vector3.one &&
                     carriage.position.z<approach.z,"carriage rolls under the roof");
             var pad=group.transform.Find("Controller lead");
@@ -472,7 +552,7 @@ namespace TrainOut.EditorTools
             Vector2 SocketDirection()=>((Vector2)(cam.WorldToScreenPoint(pad.position)-
                 cam.WorldToScreenPoint(padBody.position))).normalized;
             Require(Vector2.Dot(SocketDirection(),Vector2.up)>.999f,"controller stays upright before release");
-            game.Step(.15f);
+            StepAnimation(game,.15f);
             Require(carriage.position.z<Playfield.At(padTrain.Track.Exit).z-.7f,
                 "train continues past the cable anchor");
             Require(Vector3.Distance(pad.position,Playfield.At(padTrain.Outlet,66))>.1f,"controller reels in");
@@ -491,7 +571,7 @@ namespace TrainOut.EditorTools
                 var pull=(Vector2)(cam.WorldToScreenPoint(pad.position+flex.transform.TransformVector(tangent))-
                     cam.WorldToScreenPoint(pad.position));
                 Require(Vector2.Angle(SocketDirection(),pull)<15,"controller socket follows cable");
-                game.Step(1/120f);
+                StepAnimation(game,1/120f);
             }
             Require(Vector2.Angle(initialPull,SocketDirection())>45,"controller turns through bend");
             var controller=padBody.GetComponent<MeshRenderer>();
@@ -560,7 +640,7 @@ namespace TrainOut.EditorTools
             Require(m.Obstacle==all[1] && m.WireIndex>=0,"red cable crosses yellow path");
             Require(game.Board.Probe(all[1]).WireIndex<0 && game.Board.Probe(all[1]).Obstacle==all[2],"same track");
             Tap(yellow);
-            game.Step(CableTow.TravelSeconds(m.Distance));
+            StepAnimation(game,CableTow.TravelSeconds(m.Distance));
             Require(Vector2.Distance(game.PositionOf(yellow),yellow.Position(m.Distance))<.01f,"first contact");
             // The end ring can stay pinned while the adjacent loop flips
             // across the controller. Check both during pressure and rebound.
@@ -577,7 +657,7 @@ namespace TrainOut.EditorTools
                 int samples=Mathf.CeilToInt(duration*120);
                 for(int i=0;i<samples;i++)
                 {
-                    game.Step(duration/samples);
+                    StepAnimation(game,duration/samples);
                     CheckJack(redLead,redPad);
                     Require(Vector3.Distance(RedBend(),restingBend)<.05f,"stable red controller bend");
                 }
@@ -615,24 +695,38 @@ namespace TrainOut.EditorTools
             game.Load(1);
             for(int n=0;n<3;n++) { Tap(game.Board.Pieces[0]); Finish(); }
             Require(game.Lives==0 && game.State==TrainGame.Mode.Lost,"out of lives");
+            var hearts=GameObject.Find("Dashboard").GetComponentsInChildren<MeshRenderer>();
+            bool Breaking()
+            {
+                foreach(var heart in hearts)
+                {
+                    heart.GetPropertyBlock(driveBlock);
+                    if(driveBlock.GetFloat("_Break")>0) return true;
+                }
+                return false;
+            }
+            StepAnimation(game,.12f);
+            Require(Breaking(),"last heart splits after game over");
+            StepAnimation(game,.32f);
+            Require(!Breaking(),"heart settles");
             game.Load(0);
             Tap(game.Board.Pieces[1]); Finish();
             game.Step(game.TotalSeconds+1);
             Require(game.State==TrainGame.Mode.Lost,"timeout");
             Debug.Log("Validation passed • wire, same rail, recoil, pause, clearing, lives and timeout");
-            game.Load(45);
+            game.Load(Layouts.IndexOf(46));
             var small=game.Board.Pieces.Find(p=>game.Board.Probe(p).Clear);
             Vector2 screen=cam.WorldToScreenPoint(Playfield.At(small.Home));
             game.Navigate(screen,screen,2.5f);
             Require(Vector2.Distance(screen,cam.WorldToScreenPoint(Playfield.At(small.Home)))<1,"zoom anchor");
             game.Navigate(screen,screen+Vector2.right*35,1);
-            game.Tap(new Vector2(843,1351-49));
-            Require(game.State==TrainGame.Mode.Paused,"gear after zoom and pan");
+            game.Tap(game.PauseButton);
+            Require(game.State==TrainGame.Mode.Paused,"pause after zoom and pan");
             game.Pause();
             Tap(small); Finish();
             Require(small.Gone && game.Lives==3,"zoomed tap");
 
-            game.Load(64);
+            game.Load(Layouts.IndexOf(65));
             foreach(var train in game.Board.Pieces)
             {
                 if(train.Follower) continue;
@@ -657,22 +751,43 @@ namespace TrainOut.EditorTools
             Finish();
             Require(game.Board.Cleared==6 && game.Lives==3,"simultaneous paired exits");
 
-            game.Load(65);
+            game.Load(Layouts.IndexOf(66));
             var blocked=game.Board.Pieces.Find(p=>p.Partner!=null && !game.Board.Probe(p).Clear);
             Require(blocked!=null,"expected blocked pair");
             game.Launch(blocked); game.Launch(blocked.Partner);
             Require(!game.Busy && game.Lives==2 && !blocked.Gone && !blocked.Partner.Gone,"one charge per blocked pair");
-            game.Load(68);
-            var held=game.Board.Pieces.Find(p=>p.Partner!=null && !game.Board.Held(p) && game.Board.Held(p.Partner));
-            Require(held!=null,"one locked end");
+            game.Load(Layouts.IndexOf(69));
+            var held=game.Board.Pieces.Find(p=>p.Partner!=null && game.Board.NeedsKey(p.Partner.Track));
+            Require(held!=null && !game.Board.Probe(held).Clear,"one locked end");
             game.Launch(held);
-            Require(!game.Busy && game.Lives==3,"paired lock");
+            Finish();
+            Require(!held.Gone && !held.Partner.Gone && game.Lives==2,"paired obstruction");
             Debug.Log("Validation passed • zoom, pan, shared cable, paired exit, pause, obstruction and lock");
 
+            game.Load(12);
+            game.Tap(game.HintButton);
+            Require(game.SuggestedTrain==null && !game.Busy,"hint locked through level 13");
+            game.Load(13);
+            game.Tap(game.HintButton);
+            var suggestion=game.SuggestedTrain;
+            Require(suggestion!=null && game.Board.Probe(suggestion).Clear &&
+                game.State==TrainGame.Mode.Ready && !game.Busy && game.Lives==3,"safe free hint on 14");
+            Tap(suggestion);
+            game.Tap(game.HintButton);
+            Require(game.SuggestedTrain==null,"wait for pending moves");
+            Finish();
+            Require(game.SuggestedTrain!=null && game.SuggestedTrain!=suggestion &&
+                game.Board.Probe(game.SuggestedTrain).Clear,"recheck after motion");
+            game.Step(3);
+            Require(game.SuggestedTrain==null,"hint expires");
+
+            CheckImpactMarks(game);
             CheckRock(game);
             CheckGarage(game);
             CheckKeys(game);
             CheckLayers(game);
+            CheckWideEngine(game);
+            CheckFerry(game);
             for(int l=0;l<Layouts.Count;l++)
             {
                 game.Load(l);
@@ -721,6 +836,13 @@ namespace TrainOut.EditorTools
                 {
                     var next=b.Pieces.Find(p=> !p.Gone && b.Probe(p).Clear);
                     Require(next!=null,"Stuck "+l+" after "+solution);
+                    if(l+1>=Layouts.HintLevel)
+                    {
+                        game.Tap(game.HintButton);
+                        var hinted=game.SuggestedTrain;
+                        Require(hinted!=null && !hinted.Gone && !hinted.Follower && b.Probe(hinted).Clear,
+                            $"unsafe hint on level {l+1} after {solution}");
+                    }
                     solution+=" "+(b.Pieces.IndexOf(next)+1);
                     var opening=b.Shutters.FindAll(s=>s.Closed(b.Cleared));
                     if(next.Partner!=null)
@@ -736,7 +858,7 @@ namespace TrainOut.EditorTools
                         // Check the bend relative to its moving socket on frames
                         // where the loop used to jump across the housing.
                         int index=b.Pieces.IndexOf(next);
-                        if((l==1 && index==0) || (l==8 && index==3) || (l==17 && index==10))
+                        if((l==1 && index==0) || (l==8 && index==3) || (Layouts.LayoutId(l)==18 && index==10))
                         {
                             var movingGroup=GameObject.Find((index+1)+" "+next.Paint).transform;
                             var cable=movingGroup.Find("Lead/Flex").GetComponent<MeshFilter>();
@@ -759,7 +881,12 @@ namespace TrainOut.EditorTools
                     foreach(var cover in opening)
                         if(!cover.Closed(b.Cleared))
                             Photo(cam,"Level"+(l+1)+"-Open"+b.Cleared);
-                    Require(next.Gone,"tap clears "+solution);
+                    if(b.Ferry?.Carrier==next)
+                    {
+                        Require(b.Ferry.Docked && !next.Gone && game.PositionOf(next)==b.Ferry.Centre &&
+                            !b.Probe(next).Clear && b.Probe(b.Ferry.Crossing).Clear,"flatcar locked across the gap");
+                    }
+                    else Require(next.Gone,"tap clears "+solution);
                 }
                 game.Fit();
                 Require(cam.transform.position==startPosition && Mathf.Approximately(cam.orthographicSize,startSize),
@@ -772,15 +899,108 @@ namespace TrainOut.EditorTools
             cam.ResetAspect();
             game.Load(0);
         }
+        public static void CheckFerry(TrainGame game)
+        {
+            var cam=game.GetComponent<Camera>();
+            void Check(bool pass,string rule)
+            {
+                if(!pass) throw new InvalidOperationException("Rail ferry • "+rule);
+            }
+            void Tap(Vector2 p)=>game.Tap(cam.WorldToScreenPoint(Playfield.At(p)));
+            void Finish()
+            {
+                for(int i=0;i<600 && game.Busy;i++) game.Step(1/60f);
+                Check(!game.Busy,"motion must finish");
+            }
+            game.Load(39);
+            var ferry=game.Board.Ferry;
+            Check(ferry!=null && !ferry.Docked && game.Board.Pieces.Count==2,"level 40");
+            Tap(ferry.Crossing.Home);
+            Finish();
+            Check(game.Lives==2 && game.PositionOf(ferry.Crossing)==ferry.Crossing.Home && !ferry.Docked,
+                "one life and recoil at the open edge");
+            Tap(ferry.Carrier.Home+RailFerry.EngineOffset);
+            game.Step(.26f);
+            var position=game.PositionOf(ferry.Carrier);
+            game.Pause();
+            game.Step(.65f);
+            Check(position!=ferry.Carrier.Home && position==game.PositionOf(ferry.Carrier) && !ferry.Docked,
+                "pause approach");
+            game.Pause();
+            Finish();
+            Check(ferry.Docked && !game.Board.Won && game.Board.Cleared==0,"docking is not an exit");
+            Tap(ferry.Centre);
+            Check(!game.Busy && game.Lives==2,"latched deck cannot depart early");
+            game.Tap(game.HintButton);
+            Check(game.SuggestedTrain==ferry.Crossing,"next hint");
+            game.Load(39);
+            ferry=game.Board.Ferry;
+            Check(!ferry.Docked && game.Lives==3,"restart");
+            Tap(Playfield.PadCentre(ferry.Carrier));
+            Tap(ferry.Carrier.Home);
+            Tap(Playfield.PadCentre(ferry.Crossing));
+            Tap(ferry.Crossing.Home);
+            Check(game.MovingCount==1,"serialize rapid taps");
+            Finish();
+            Check(game.Board.Won && game.Lives==3 && game.State==TrainGame.Mode.Won,"automatic departure");
+        }
+
+        public static void CheckWideEngine(TrainGame game)
+        {
+            game.Load(Layouts.WideLevel-1);
+            var board=game.Board;
+            var engine=board.Pieces.Find(p=>p.Track.Gauge>1);
+            var hit=board.Probe(engine);
+            if(hit.WireIndex<0 || !board.Probe(hit.Obstacle).Clear)
+                throw new InvalidOperationException("Wide load needs one removable cable");
+            var line=new Track(new List<Vector2>(engine.Track.Points),0,0,0,null);
+            var regular=new Piece(line,engine.Paint,engine.Home,engine.Outlet,null,0,.5f,null,0);
+            var control=new Puzzle(180);
+            control.Pieces.Add(regular);
+            control.Pieces.Add(hit.Obstacle);
+            if(!control.Probe(regular).Clear)
+                throw new InvalidOperationException("Normal train should fit past the same cable");
+
+            void Send(Piece p)
+            {
+                game.Tap(game.GetComponent<Camera>().WorldToScreenPoint(Playfield.At(p.Home)));
+                for(int frame=0;game.Busy && frame<900;frame++) game.Step(1/60f);
+                if(game.Busy || game.Lives!=2) throw new InvalidOperationException("Wide load recoil or lives");
+            }
+            Send(engine);
+            if(engine.Gone || game.PositionOf(engine)!=engine.Home)
+                throw new InvalidOperationException("Wide load did not return");
+            Send(hit.Obstacle);
+            Send(engine);
+            if(!engine.Gone) throw new InvalidOperationException("Wide load did not clear");
+        }
+
         // Each obstacle only disappears when its owner leaves. Factor the geometric
         // checks out of the search, but evaluate locks and shutters at every state.
         static void CheckProgression()
         {
+            var first=new Dictionary<string,int>();
+            void Record(string mechanic,int number,bool present)
+            {
+                if(present && !first.ContainsKey(mechanic)) first.Add(mechanic,number);
+            }
             int tested=0;
             for(int level=0;level<Layouts.Count;level++)
             {
                 var board=Layouts.Get(level);
+                int id=Layouts.LayoutId(level);
+                if(id<1 || id>Layouts.Count || Layouts.IndexOf(id)!=level)
+                    throw new InvalidOperationException("Duplicate or missing layout "+id);
                 var pieces=board.Pieces;
+                Record("Ice",level+1,pieces.Exists(p=>p.Ice>0));
+                Record("Curves",level+1,board.Tracks.Exists(t=>!t.Straight));
+                Record("Rock",level+1,board.Tracks.Exists(t=>t.Gate>0));
+                Record("Garage",level+1,board.Shutters.Exists(s=>s.Top==null));
+                Record("Key",level+1,board.Tracks.Exists(t=>t.Key>0));
+                Record("Lock",level+1,board.Tracks.Exists(t=>t.Lock>0));
+                Record("Layer",level+1,board.Shutters.Exists(s=>s.Top!=null));
+                Record("Pair",level+1,pieces.Exists(p=>p.Partner!=null));
+                Record("Wide",level+1,board.Tracks.Exists(t=>t.Gauge>1));
                 int count=pieces.Count;
                 if(level>=24)
                 {
@@ -799,9 +1019,20 @@ namespace TrainOut.EditorTools
                     }
                     while(!board.Won)
                     {
-                        var next=pieces.Find(p=>!p.Gone && !board.Locked(p) && board.Probe(p,true).Clear);
+                        var next=pieces.Find(p=>!p.Gone && board.Probe(p).Clear);
                         if(next==null) throw new InvalidOperationException($"No safe order on level {level+1}");
+                        if(board.Ferry?.Carrier==next)
+                        {
+                            if(board.Ferry.Docked) throw new InvalidOperationException("Repeated carrier move");
+                            // The carrier remains on the board throughout the crossing.
+                            if(board.Probe(board.Ferry.Crossing).Clear)
+                                throw new InvalidOperationException("Open crossing before docking");
+                            // Validate the second move with the same state transition as gameplay.
+                            board.Ferry.Dock();
+                            continue;
+                        }
                         next.Gone=true;
+                        if(board.Ferry?.Crossing==next) board.Ferry.Carrier.Gone=true;
                         if(next.Partner!=null) next.Partner.Gone=true;
                     }
                     continue;
@@ -832,14 +1063,18 @@ namespace TrainOut.EditorTools
                     bool any=false;
                     for(int i=0;i<count;i++)
                     {
-                        if(pieces[i].Gone || board.Locked(pieces[i]) || (blockers[i]&visible)!=0) continue;
+                        if(pieces[i].Gone || board.Locked(pieces[i]) || board.BarrierClosed(pieces[i].Track) || (blockers[i]&visible)!=0) continue;
                         reachable[state|(1<<i)]=true;
                         any=true;
                     }
                     if(!any) throw new InvalidOperationException($"Dead end on level {level+1}, cleared mask {state}");
                 }
             }
-            Debug.Log($"Validation passed • {tested} reachable unfinished states on 1–24 and safe orders for 25–70, no dead ends");
+            foreach(var (name,expected) in new[]{("Ice",7),("Curves",9),("Rock",12),("Garage",20),
+                ("Key",30),("Lock",30),("Layer",45),("Pair",60),("Wide",Layouts.WideLevel)})
+                if(!first.TryGetValue(name,out int actual) || actual!=expected)
+                    throw new InvalidOperationException($"{name} first appears on {actual}, expected {expected}");
+            Debug.Log($"Validation passed • {tested} reachable unfinished states on 1–24 and safe orders for 25–{Layouts.Count}, no dead ends");
         }
 
         static float CordLength(Vector2[] points)
@@ -880,7 +1115,7 @@ namespace TrainOut.EditorTools
                         if(i==0)
                             for(int j=0;j<p.Wire.Length;j++)
                                 if(Vector2.Distance(tow.Points[j],p.Wire[j])>.01f)
-                                    throw new InvalidOperationException("Cable jumped on launch");
+                                    throw new InvalidOperationException($"Cable jumped on launch in level {l+1} train {board.Pieces.IndexOf(p)+1}");
                         var anchor=p.Partner==null ? p.Outlet : p.Partner.Attachment(p.Partner.Run*CableTow.ClearProgress(time/tow.TravelTime));
                         if(Vector2.Distance(tow.Plug,anchor)>.01f ||
                            Vector2.Distance(tow.Points[0],p.Attachment(tow.Distance))>.01f)

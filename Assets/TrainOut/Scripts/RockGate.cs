@@ -24,7 +24,7 @@ namespace TrainOut
 
         // Subdivide an octahedron. Shared corners get identical displacement,
         // while the face normals keep the small planes of the stone visible.
-        static Mesh Round(ToyKit kit,string name,int depth,float roughness,float facet)
+        internal static Mesh Round(ToyKit kit,string name,int depth,float roughness,float facet)
         {
             var vertices=new List<Vector3>();
             var normals=new List<Vector3>();
@@ -86,7 +86,7 @@ namespace TrainOut
         Transform[] debris;
         float hit,burst;
         int count;
-        const float Duration=.54f,HitTime=.19f;
+        const float Duration=.60f,HitTime=.19f;
 
         public RockGate(ToyKit kit,RockKit art,Vector2 centre,Quaternion plane)
         {
@@ -165,6 +165,7 @@ namespace TrainOut
             }
             else if(visible)
             {
+                kit.Sound?.Play(Cue.Rock);
                 hit=0;
                 burst=Duration;
                 debris=new Transform[14];
@@ -178,6 +179,11 @@ namespace TrainOut
                 Animate(0);
             }
             count=next;
+        }
+
+        internal void Impact()
+        {
+            if(count>0) hit=HitTime;
         }
 
         public void Animate(float dt)
@@ -209,24 +215,27 @@ namespace TrainOut
                 if(i>=8)
                 {
                     int k=(i-8)/2;
-                    float size=(.095f+.028f*k)*Mathf.Sin(Mathf.PI*Mathf.Min(1,t*1.25f));
+                    float size=(.15f+.045f*k)*Mathf.Sin(Mathf.PI*Mathf.Min(1,t*1.25f));
                     part.localScale=Vector3.one*size;
-                    part.localPosition=new Vector3(side*(.23f+.08f*k+.38f*t),.12f,
-                        -.52f+.26f*k+.56f*t+side*.11f);
+                    part.localPosition=new Vector3(side*(.11f+.07f*k+.4f*t),.12f,
+                        -.52f+.33f*k+.67f*t+side*.11f);
                     continue;
                 }
-                // Common gravity, then one low rebound at the foot of the rock.
-                float radius=.205f-.039f*(i/2);
-                float start=-.26f+.16f*(i/2);
-                float speed=.86f+.39f*(i*3%5);
-                float floor=-.55f+radius-.045f*(i%3);
+                // Heavy chunks bounce near the ground. Smaller pieces fan
+                // up and out so the larger silhouettes stay distinct.
+                int row=i/2;
+                float radius=.41f-.078f*row;
+                float start=-.20f+.16f*row;
+                float speed=(row switch { 0=>1.16f, 1=>2.95f, 2=>3.65f, _=>4.02f })+side*.11f;
+                float floor=-.65f+radius-.045f*(i%3);
                 float land=(speed+Mathf.Sqrt(speed*speed+20*(start-floor)))/10;
                 float h=t<land ? start+t*(speed-5*t) :
                     floor+Mathf.Max(0,(t-land)*(.33f*(10*land-speed)-5*(t-land)));
-                float x=side*(.11f+.09f*(i%4)+(.23f+.16f*(i*5%6))*t);
+                float reach=row switch { 0=>.54f, 1=>.97f, 2=>.69f, _=>.26f };
+                float x=side*Mathf.Lerp(.16f,reach,1-Mathf.Pow(1-t,5));
                 part.localPosition=new Vector3(x,.29f+.12f*(i%3),h);
                 part.localRotation=Quaternion.Euler(31*i+305*t,side*276*t,54*i+side*214*t);
-                float scale=radius*fade;
+                float scale=radius*Mathf.SmoothStep(.6f,1,t/.22f)*fade;
                 part.localScale=new Vector3(scale,scale,(i%2==0?.80f:1.17f)*scale);
             }
         }

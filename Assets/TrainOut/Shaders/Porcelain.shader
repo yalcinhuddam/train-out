@@ -3,6 +3,9 @@ Shader "TrainOut/Satin"
     Properties { [HideInInspector] _IceMask ("Ice silhouette",Int) = 0
         [HideInInspector] _Wheel ("Wheel rotation and pin offset",Vector) = (1,0,0,0)
         [HideInInspector] _Piston ("Rod rotation and slide",Vector) = (1,0,0,0)
+        [HideInInspector] _Button ("Controller travel",Float) = 0
+        [HideInInspector] _Sweep ("Tension highlight",Float) = -1
+        [HideInInspector] _RailLight ("Rail light",Float) = -100
         _Paint ("Enamel",Color) = (1,1,1,1) _Flash ("Hit", Range(0,1))=0 }
     SubShader
     {
@@ -25,6 +28,7 @@ Shader "TrainOut/Satin"
             struct Varyings { float4 pos:SV_POSITION; float3 n:TEXCOORD0; half4 tint:COLOR; float2 profile:TEXCOORD1; float depth:TEXCOORD2; };
             half4 _Paint;
             half _Flash;
+            float _Button, _Sweep, _RailLight;
             Varyings vert(Attributes v)
             {
                 Varyings o;
@@ -48,6 +52,9 @@ Shader "TrainOut/Satin"
                         v.normal.xy=rotatePart(v.normal.xy,_Piston.xy);
                     }
                 }
+                // Isolate the raised right button from the other button and the cable sleeve.
+                if(v.profile.x==4 && v.color.a>.5 && v.vertex.x>.18 && v.vertex.x+.5*v.vertex.z>.215 && v.vertex.y>.02)
+                    v.vertex.y-=_Button*.065;
                 float4 world=mul(unity_ObjectToWorld,v.vertex);
                 // In the orthographic board view, shift only the dark tunnel
                 // interior along the camera ray, below the rail heads.
@@ -62,6 +69,7 @@ Shader "TrainOut/Satin"
                 o.pos=mul(UNITY_MATRIX_VP,world);
                 o.depth=dot(_TunnelPlane,world);
                 o.profile=v.profile.xy;
+                if(v.profile.x==5) o.profile.y=world.x+world.z*.68;
                 o.n=UnityObjectToWorldNormal(v.normal);
                 o.tint=half4(v.color.rgb*lerp(half3(1,1,1),_Paint.rgb,v.color.a),v.color.a);
                 return o;
@@ -123,8 +131,14 @@ Shader "TrainOut/Satin"
                     {
                         col=lerp(col,half3(.96,.97,1),.18*pow(front,8));
                         gloss+=.17*strip;
+                        float band=1-smoothstep(0,.62,abs(i.profile.y-_RailLight));
+                        gloss+=band*band*.17*saturate(n.y)*saturate((i.tint.b-i.tint.r)*15);
                     }
-                    if(kind==6) gloss+=.34*pow(saturate(dot(n,normalize(half3(0,.97,-.24)))),30);
+                    if(kind==6)
+                    {
+                        gloss+=.34*pow(saturate(dot(n,normalize(half3(0,.97,-.24)))),30);
+                        gloss+=.6*(1-smoothstep(0,.10,abs(i.profile.y-_Sweep)));
+                    }
                 }
                 col=lerp(col,half3(1,.995,.985),saturate(gloss+rim*.21));
                 if(kind==2)

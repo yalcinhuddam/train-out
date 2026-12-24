@@ -7,6 +7,8 @@ namespace TrainOut
     {
         readonly Piece train;
         readonly Move plan;
+        readonly float startDistance;
+        internal readonly bool Docking;
         readonly CableImpact impact;
         const float TautHold=.055f;
         readonly int last;
@@ -16,8 +18,10 @@ namespace TrainOut
         float elapsed;
         internal float StepSeconds { get; private set; }
         internal bool Clear=>plan.Clear;
+        internal bool ReturnsFromCable=>impact!=null;
         internal float ReturnRemaining=>plan.Clear ? float.PositiveInfinity : Mathf.Max(0,TravelTime+Duration-elapsed);
         public float Distance { get; private set; }
+        internal float PreviousDistance { get; private set; }
         public float ExitProgress { get; private set; }
         public float Pop { get; private set; }
         public float Reel { get; private set; }
@@ -26,21 +30,28 @@ namespace TrainOut
         public static float TravelSeconds(float distance) => .135f+distance/880f;
 
         // Keep rolling through the portal. Only the cable stops at its reach limit.
-        const float ExitSlope=.68f;
-        public float RunOut(float after)=>after*ExitSlope*plan.Distance/TravelTime;
+        const float ExitSlope=1.12f;
+        public float RunOut(float after)=>after*ExitSlope*(plan.Distance-startDistance)/TravelTime;
 
         public static float ClearProgress(float t)
         {
             if(t>=1) return 1;
-            return t*(.52f+t*((1.96f-ExitSlope)-(1.48f-ExitSlope)*t));
+            // Ease off the starting block and keep the wheels turning through the arch.
+            const float start=.06f;
+            return t*(start+t*((3-2*start-ExitSlope)-(2-start-ExitSlope)*t));
         }
 
-        public CableTow(Piece piece,Move move,CableImpact obstacle)
+        public CableTow(Piece piece,Move move,CableImpact obstacle,float startDistance=0,bool docking=false)
         {
+            this.startDistance=Distance=startDistance;
+            Docking=docking;
             train=piece;
             plan=move;
             impact=obstacle;
-            TravelTime=TravelSeconds(Mathf.Max(move.Distance,piece.Partner?.Run??0));
+            float distance=move.Distance-startDistance;
+            if(piece.Partner!=null)
+                distance=Mathf.Max(piece.Run,piece.Partner.Run)*(move.Distance/piece.Run);
+            TravelTime=TravelSeconds(distance);
             Points=(Vector2[])piece.Wire.Clone();
             last=Points.Length-1;
             // Longer leads swing a little more slowly. A short nudge should
@@ -53,11 +64,28 @@ namespace TrainOut
             {
                 Duration=piece.Partner!=null ? .38f : .31f+Mathf.Clamp(Vector2.Distance(piece.Track.Exit,piece.Outlet)/2400f,.045f,.16f);
             }
+            else if(move.Barrier!=null) Duration=.36f+Mathf.Min(.55f,distance/1200);
             else Duration=impact!=null?CableImpact.Duration:.36f;
+        }
+
+        // Another train can clear the barrier during the approach.
+        // Resume the new trajectory at the same point on the rail.
+        internal float TimeAtDistance(float distance)
+        {
+            float lo=0,hi=TravelTime;
+            for(int i=0;i<16;i++)
+            {
+                float mid=(lo+hi)*.5f;
+                if(Travel(mid)<distance) lo=mid;
+                else hi=mid;
+            }
+            AdvanceTo(lo);
+            return lo;
         }
 
         public void AdvanceTo(float seconds)
         {
+            PreviousDistance=Distance;
             StepSeconds=seconds-elapsed;
             elapsed=seconds;
             bool finished=seconds+1e-6f>=TravelTime+Duration;
@@ -70,7 +98,7 @@ namespace TrainOut
             }
             float after=finished?Duration:Mathf.Max(0,seconds-TravelTime);
             Distance=Travel(seconds);
-            if(plan.Clear && after>TautHold)
+            if(plan.Clear && !Docking && after>TautHold)
                 Retract((after-TautHold)/(Duration-TautHold));
             else
             {
@@ -95,8 +123,9 @@ namespace TrainOut
         float Travel(float seconds)
         {
             float t=seconds/TravelTime;
+            if(Docking) return Mathf.SmoothStep(0,plan.Distance,t);
             if(plan.Clear)
-                return plan.Distance*ClearProgress(t);
+                return startDistance+(plan.Distance-startDistance)*ClearProgress(t);
             if(t<=1) return plan.Distance*t*(.52f+.48f*t);
             float after=seconds-TravelTime;
             if(impact!=null)
@@ -104,8 +133,16 @@ namespace TrainOut
                 impact.AdvanceTo(after);
                 return impact.TrainTravel;
             }
+            if(plan.Barrier!=null)
+                return Mathf.SmoothStep(plan.Distance,0,Mathf.InverseLerp(.075f,Duration-.045f,after));
             float kick=Mathf.Sin(Mathf.Clamp01(after/.19f)*Mathf.PI);
             return (plan.Distance+kick*8)*(1-Mathf.SmoothStep(0,1,(after-.072f)/.245f));
+        }
+
+        internal static float Lift(float t)
+        {
+            float overshoot=1-Mathf.Clamp01(t/.2f);
+            return (1+overshoot*overshoot*(2.1f-3.1f*overshoot))*(1-Mathf.SmoothStep(0,1,(t-.70f)/.26f));
         }
 
         void Retract(float t)
@@ -121,9 +158,7 @@ namespace TrainOut
                 return;
             }
             Reel=Mathf.SmoothStep(0,1,(t-.13f)/.83f);
-            float rise=Mathf.Clamp01(t/.2f);
-            float overshoot=1-rise;
-            Pop=(1+overshoot*overshoot*(2.1f-3.1f*overshoot))*(1-Mathf.SmoothStep(0,1,(t-.70f)/.26f));
+            Pop=Lift(t);
             // At release the cord is straight. The plug pops clear of the
             // socket and follows that line into the tunnel.
             var hitch=train.Attachment(plan.Distance);

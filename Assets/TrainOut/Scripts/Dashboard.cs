@@ -8,14 +8,30 @@ namespace TrainOut
         readonly Transform floor;
         readonly Shader finish;
         readonly MeshRenderer[] hearts = new MeshRenderer[3];
-        readonly MeshFilter[] digits = new MeshFilter[5];
+        readonly StationUI tray;
+        readonly string number, difficulty;
+        public readonly bool HasHint;
+        public Vector2 HintScreen {get;private set;}
+        const float HintX=150, HintY=56;
+        public bool HintHit(Vector2 screen)
+        {
+            if(!HasHint) return false;
+            var distance=(screen-HintScreen)/tray.Scale;
+            return Mathf.Abs(distance.x)<=54 && Mathf.Abs(distance.y)<=22;
+        }
+        float clock, pulse, headerY;
+        string timer;
+        float drawnY=float.NaN,drawnPulse;
+        int drawnSeconds;
+        public Vector2 PauseScreen {get;private set;}
         readonly ToyKit kit;
         readonly Camera lens;
-        float relativeSize,relativeOffset;
         int seconds=-1, lives=-1;
+        readonly float[] breaking=new float[3];
+        static readonly Color32 Full=new Color32(255,51,48,255), Empty=new Color32(215,222,231,255);
         public Vector2 Gear {get;private set;}
         public float Scale=>root.localScale.x;
-        enum Art { Floor, Level, Heart, Gear }
+        enum Art { Floor, Heart=2 }
 
         MeshRenderer Tile(Art art,int width,int height)
         {
@@ -43,62 +59,103 @@ namespace TrainOut
             root.rotation=lens.transform.rotation*Quaternion.Euler(-90,0,0);
             floor=Tile(Art.Floor,2,2).transform;
             floor.rotation=root.rotation;
-            Color ink=new Color32(56,65,80,255);
-            var shade=new Shadows();
-            int[] centers={270,303,328,353,386};
-            for(int j=0;j<5;j++)
-            {
-                float x=(centers[j]-582)*.01f;
-                var r=kit.Draw(root,kit["Digit0"]);
-                r.transform.localPosition=new Vector3(x,.06f,0);
-                kit.Tint(r,ink);
-                digits[j]=r.GetComponent<MeshFilter>();
-                r.transform.localScale=Vector3.one*1.23f;
-                shade.Patch(x,-.12f,j==2?.28f:.49f,.62f,.18f,.3f);
-            }
-            shade.Build(kit,root);
+            number=level.ToString();
+            difficulty=Layouts.Difficulty(level);
+            HasHint=level>=Layouts.HintLevel;
+            tray=new StationUI(kit,3046);
             for(int j=0;j<3;j++)
             {
                 hearts[j]=j==0?Tile(Art.Heart,112,128):UnityEngine.Object.Instantiate(hearts[0],root);
-                hearts[j].transform.localPosition=new Vector3((j-1)*.68f,0,0);
+                hearts[j].transform.localPosition=new Vector3((62+j*34)/50f,0,0);
             }
-            var gear=Tile(Art.Gear,128,128);
-            gear.transform.localPosition=new Vector3(2.61f,0,0);
-            kit.Tint(gear,ink);
-            var plate=Tile(Art.Level,170,146);
-            kit.Tint(plate,new Color32(11,108,174,255));
-            plate.transform.localPosition=new Vector3(-4.09f,0,0);
-            BoardBadge.DrawNumber(kit,plate.transform,level);
         }
 
-        // Normalised viewport, origin at the bottom left. Keep the header
-        // independent of the board size, camera zoom and phone cutouts.
         public Rect PlayArea()
         {
-            Rect safe=new Rect(0,0,1,1);
-            if(!lens.targetTexture && Application.isPlaying)
-            {
-                var pixels=Screen.safeArea;
-                safe=Rect.MinMaxRect(pixels.xMin/Screen.width,pixels.yMin/Screen.height,
-                    pixels.xMax/Screen.width,pixels.yMax/Screen.height);
-            }
-            relativeSize=Mathf.Min(1/6.755f,lens.aspect*safe.width/5.02f);
-            relativeOffset=Mathf.Min(.66f+(6.265f-6.755f*.66f)*relativeSize,
-                safe.yMax*2-1-.47f*relativeSize);
-            float top=(1+relativeOffset-.94f*relativeSize)*.5f;
-            float bottom=Mathf.Max(.04f,safe.yMin+.012f);
-            return Rect.MinMaxRect(safe.xMin+.035f,bottom,safe.xMax-.035f,top);
+            Rect safe=StationUI.Safe(lens);
+            float unit=StationUI.Units(safe);
+            headerY=36+29*Mathf.Clamp01((safe.height/safe.width-1.25f)/.75f);
+            var view=lens.pixelRect;
+            float top=(safe.yMax-view.yMin-(headerY+(HasHint ? 85 : 45))*unit)/view.height;
+            float bottom=Mathf.Max(.04f,(safe.yMin-view.yMin)/view.height+.012f);
+            return Rect.MinMaxRect((safe.xMin-view.xMin)/view.width+.035f,bottom,
+                (safe.xMax-view.xMin)/view.width-.035f,top);
         }
 
         public void Fit()
         {
             floor.position=lens.transform.position+lens.transform.forward*78;
             floor.localScale=new Vector3(lens.aspect,1,1)*(100*lens.orthographicSize);
-            float size=lens.orthographicSize*relativeSize;
-            root.localScale=Vector3.one*size;
-            float offset=lens.orthographicSize*relativeOffset;
-            root.position=lens.transform.position+lens.transform.forward*5+lens.transform.up*offset;
-            Gear=new Vector2(582+261*size,675.5f-offset*100);
+            tray.Begin(lens);
+            float y=headerY-tray.Height*.5f;
+            var center=tray.Centre-Vector2.up*(y*tray.Scale);
+            HintScreen=center+new Vector2(HintX,-HintY)*tray.Scale;
+            PauseScreen=center+Vector2.right*(181*tray.Scale);
+            float unit=2*lens.orthographicSize/lens.pixelHeight;
+            root.localScale=Vector3.one*(unit*tray.Scale*50);
+            root.position=lens.ScreenToWorldPoint(new Vector3(center.x,center.y,5));
+            var delta=(PauseScreen-lens.pixelRect.center)*unit*100;
+            Gear=new Vector2(582+delta.x,675.5f-delta.y);
+
+            if(y==drawnY && drawnPulse==pulse && drawnSeconds==seconds) return;
+            drawnY=y;
+            drawnPulse=pulse;
+            drawnSeconds=seconds;
+            tray.Shadow(1,y+5,406,53,7);
+            tray.Quad(1,y+2,417,62,new Color32(187,170,153,255),29);
+            tray.Quad(1,y,417,61,Color.white,29);
+            tray.Quad(1,y+1,414,57,new Color32(250,243,234,255),28,StationUI.Face.Gloss);
+            tray.Art(-196,y,12,12,new Rect(20,59,12,12),6);
+            tray.Shadow(-121,y+3,118,37,3);
+            // Reuse the blue part of the badge behind the number.
+            tray.Art(-121,y,125,40,new Rect(39,45,125,40),16);
+            bool triple=number.Length>=3;
+            float gap=triple ? 42 : number.Length==1 ? 19 : 28;
+            tray.Art(-73.5f-gap*.5f,y,gap,39,new Rect(129,45,2,39));
+            if(triple) tray.Art(-144,y,62,30,new Rect(53,50,76,30));
+            else if(number.Length==2) tray.Art(-137,y,74,30,new Rect(53,50,76,30));
+            float labelX=triple ? -94 : -82;
+            tray.Text(number,labelX,y+1,23,triple?38:25,StationUI.Ink);
+            tray.Text(number,labelX,y-1,23,triple?38:25,Color.white);
+            tray.Text(timer,-7,y,28+pulse*3,86,seconds<=10 ? Full : StationUI.Ink);
+            tray.Shadow(181,y+3,42,41,3);
+            tray.Art(181,y,45,45,new Rect(381,42,45,45),22);
+            if(HasHint) DrawTools(y+HintY);
+            tray.End();
+        }
+
+        void DrawTools(float y)
+        {
+            if(difficulty.Length>0)
+            {
+                Color32 tone=difficulty=="MEDIUM" ? new Color32(103,83,202,255)
+                    : difficulty=="HARD" ? new Color32(208,88,18,255) : new Color32(198,43,68,255);
+                tray.Shadow(-121,y+3,122,30,4);
+                tray.Quad(-121,y,126,32,tone,16,StationUI.Face.Gloss);
+                tray.Text(difficulty,-121,y,17,110,Color.white);
+            }
+            tray.Shadow(HintX,y+4,101,34,5);
+            tray.Quad(HintX,y+2,104,36,new Color32(210,124,25,255),18);
+            tray.Quad(HintX,y,104,36,new Color32(255,211,76,255),18,StationUI.Face.Gloss);
+            float bulb=HintX-29;
+            tray.Quad(bulb,y+9,8,4,StationUI.Ink,2);
+            tray.Quad(bulb,y+4,10,5,Color.white,2);
+            tray.Quad(bulb,y-3,17,17,Color.white,9);
+            tray.Text("HINT",HintX+10,y,20,57,StationUI.Ink);
+        }
+        public void Tick(float dt)
+        {
+            clock+=dt;
+            for(int j=0;j<3;j++)
+            {
+                float beat=Mathf.Repeat(clock-.09f*j,3.2f);
+                float pop=j<lives && beat<.38f ? .105f*Mathf.Sin(beat*Mathf.PI/.38f) : 0;
+                hearts[j].transform.localScale=Vector3.one*(1+pop);
+                if(breaking[j]<=0) continue;
+                breaking[j]=Mathf.Max(0,breaking[j]-dt);
+                kit.Effect(hearts[j],"_Break",breaking[j]>0 ? 1-breaking[j]/.4f : 0);
+                if(breaking[j]==0) kit.Tint(hearts[j],Empty);
+            }
         }
         public void Show(float time,int life)
         {
@@ -106,13 +163,16 @@ namespace TrainOut
             if(n!=seconds)
             {
                 seconds=n;
-                int[] parts={n/600,n/60%10,10,n%60/10,n%10};
-                for(int i=0;i<5;i++) digits[i].sharedMesh=kit["Digit"+parts[i]];
+                timer=(n/60).ToString("00")+":"+(n%60).ToString("00");
             }
+            pulse=time<=10 ? Mathf.Sin(Mathf.PI*Mathf.Min(1,(n-time)*2.5f)) : 0;
             if(life==lives) return;
-            lives=life;
             for(int j=0;j<3;j++)
-                kit.Tint(hearts[j],j<life?new Color32(255,51,48,255):new Color32(215,222,231,255));
+            {
+                if(j>=life && j<lives) breaking[j]=.4f;
+                else if(breaking[j]==0) kit.Tint(hearts[j],j<life ? Full : Empty);
+            }
+            lives=life;
         }
     }
 }

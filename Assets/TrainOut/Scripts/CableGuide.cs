@@ -86,6 +86,8 @@ namespace TrainOut
         }
 
         readonly Mouth first,second;
+        readonly RailFerry ferry;
+        internal bool OnFerry=>ferry!=null;
         readonly bool paired;
         const int MaxControls=8;
         const int Steps=16;
@@ -102,14 +104,16 @@ namespace TrainOut
         public const float RunInTime=.06f;
         const float RunInSpeed=700;
 
-        public CableGuide(Piece p,Vector2 entrance,Vector2 partnerEntrance)
+        public CableGuide(Piece p,Vector2 entrance,Vector2 partnerEntrance,RailFerry ferry=null)
         {
+            this.ferry=ferry;
             first=new Mouth(p,entrance);
             paired=p.Partner!=null;
             if(paired) second=new Mouth(p.Partner,partnerEntrance);
             samples=new Vector2[p.Wire.Length];
         }
 
+        public float Release { get; private set; }
         public float Approach { get; private set; }
         public float MateApproach { get; private set; }
         public float Light(Vector2 point) => !paired ? first.Light(point)
@@ -149,8 +153,10 @@ namespace TrainOut
             }
         }
 
-        public Vector2[] Route(Piece p,CableTow tow,float? after,ref Vector2 rear,ref Vector2 mateRear)
+        public Vector2[] Route(Piece p,CableTow tow,float? after,ref Vector2 rear,ref Vector2 mateRear,CableClearance clearance)
         {
+            Release=tow?.ExitProgress ?? 0;
+            var route=after.HasValue ? p.RetrievalPath : null;
             var mate=p.Partner;
             var wire=tow?.Points ?? p.Wire;
             float travel=tow?.Distance ?? 0;
@@ -167,28 +173,75 @@ namespace TrainOut
             // On a clear move, ease the hitch towards the rail behind the cab.
             float pickup=after.HasValue ? Mathf.SmoothStep(0,1,travel/Mathf.Min(46,p.Run)) : 0;
             float blend=pickup*Mathf.SmoothStep(0,1,(330-left)/195);
-            if(blend<1)
+            if(route!=null) blend=Mathf.SmoothStep(0,1,travel/78);
+            else if(blend<1)
             {
                 blend=Mathf.Max(blend,first.Proximity(wire));
                 if(mate!=null) blend=Mathf.Max(blend,second.Proximity(wire));
             }
             PadDistance=float.PositiveInfinity;
-            if(blend<=0) return wire;
+            bool follow=clearance!=null && !paired && clearance.Guide(rear,p.Outlet,left,tow.ExitProgress,curve,out end);
+            if(OnFerry) blend=1;
+            else if(follow) blend=1;
+            else if(blend<=0) return wire;
 
-            var bow=p.Wire[p.Wire.Length/2];
-            int count=first.Append(controls,0,1,rear,mate==null?p.Outlet:second.Approach,bow);
-            if(mate==null) controls[count++]=p.Outlet;
+            if(OnFerry)
+            {
+                // Keep the upper lead on the raised deck and the lower one
+                // behind the wagon. The pad reels in along this same curve.
+                end=0;
+                curve[0]=rear;
+                ferry.Handles(p,rear,out var c1,out var c2);
+                for(int i=1;i<=3*Steps;i++)
+                {
+                    float t=i/(3f*Steps),u=1-t;
+                    Line(rear*(u*u*u)+c1*(3*t*u*u)+c2*(3*t*t*u)+p.Outlet*(t*t*t));
+                }
+            }
+            else if(!follow)
+            {
+                var bow=p.Wire[p.Wire.Length/2];
+                int count=first.Append(controls,0,1,rear,mate==null?p.Outlet:second.Approach,bow);
+                if(route!=null)
+                {
+                    foreach(var point in route) controls[count++]=point;
+                }
+                if(mate==null) controls[count++]=p.Outlet;
+                else
+                {
+                    int start=second.Append(controls,controls.Length-1,-1,mateRear,first.Approach,bow)+1;
+                    System.Array.Copy(controls,start,controls,count,controls.Length-start);
+                    count+=controls.Length-start;
+                }
+                Round(count);
+            }
             else
             {
-                int start=second.Append(controls,controls.Length-1,-1,mateRear,first.Approach,bow)+1;
-                System.Array.Copy(controls,start,controls,count,controls.Length-start);
-                count+=controls.Length-start;
+                for(int i=1;i<=end;i++)
+                {
+                    float d=Vector2.Distance(curve[i-1],curve[i]);
+                    arc[i]=arc[i-1]+d;
+                    spacing[i]=spacing[i-1]+Mathf.Min(d,128f/Steps);
+                }
             }
-            Round(count);
 
             // Trim by distance along this very curve. The pad follows the
             // remaining endpoint instead of taking a shortcut across a wall.
-            float length=arc[end]*(1-(tow?.Reel??0));
+            float available=arc[end];
+            if(route!=null)
+            {
+                // The detour uses up slack before the engine reaches the arch.
+                // Rotate the pad first, then pull it along this same curve.
+                float excess=available-p.CableLength;
+                Release=Mathf.Lerp(.30f,1,Release)*Mathf.Min(blend,Mathf.SmoothStep(0,1,(excess+80)/80));
+                available=Mathf.Min(available,p.CableLength);
+            }
+            if(follow)
+            {
+                Release=clearance.Release(available-p.CableLength,Release,tow.StepSeconds);
+                available=Mathf.Min(available,p.CableLength);
+            }
+            float length=available*(1-(tow?.Reel??0));
             if(!paired && after.HasValue && tow.ExitProgress>0)
             {
                 // Blend into steady forward motion instead of stopping at

@@ -34,7 +34,7 @@ namespace TrainOut
         readonly Dictionary<Shutter,GarageDoor> doors=new Dictionary<Shutter,GarageDoor>();
         public bool OpeningGarage {get;private set;}
         public bool TurningKey {get;private set;}
-        public bool Latched(Track track)=>track.Lock!=0 && keys[track.Lock].Latched;
+        public bool Unlocking(Track track)=>track.Lock!=0 && keys[track.Lock].Unlocking;
         bool Revealing(Track track)=>track.Cover!=null && layers.TryGetValue(track.Cover,out var tray) && tray.Opening;
         bool Covered(Track track)=>board.Hidden(track) || Revealing(track) ||
             track.Cover!=null && doors.TryGetValue(track.Cover,out var door) && door.Opening;
@@ -67,15 +67,7 @@ namespace TrainOut
                 if(t.Gate>0)
                 {
                     stone??=new RockKit(kit);
-                    var dir=t.Direction(t.Length);
-                    var mouth=portals[t].Centre;
-                    // In the downward view the roof projects over the approach.
-                    // Seat the stone on the visible arch instead of on the roof.
-                    float offset=Mathf.Lerp(68,-22,Mathf.Max(0,dir.y));
-                    // Keep a gap to the nearest waiting engine on short tracks.
-                    foreach(var p in board.Pieces)
-                        if(p.Track==t) offset=Mathf.Min(offset,Mathf.Max(0,Vector2.Distance(mouth,p.Home)-137));
-                    rocks.Add(t,new RockGate(kit,stone,mouth-dir*offset+Vector2.up*8,BoardPlane));
+                    rocks.Add(t,new RockGate(kit,stone,t.BarrierCentre,BoardPlane));
                 }
                 if(t.Key==0) continue;
                 var target=board.Tracks.Find(other=>other.Lock==t.Key);
@@ -88,7 +80,7 @@ namespace TrainOut
                         if(p.Track==track) offset=Mathf.Min(offset,Mathf.Max(0,Vector2.Distance(mouth,p.Home)-128));
                     return mouth-direction*offset;
                 }
-                keys.Add(t.Key,new KeyGate(kit,t,target,Centre(t)-Vector2.up*4,Centre(target)+Vector2.up*26,BoardPlane));
+                keys.Add(t.Key,new KeyGate(kit,t,target,Centre(t)-Vector2.up*4,target.BarrierCentre+Vector2.up*20,BoardPlane));
             }
             foreach(var panel in board.Shutters)
             {
@@ -122,7 +114,9 @@ namespace TrainOut
             foreach(var pair in keys.Values) pair.Sync(board);
             foreach(var entry in layers)
             {
+                bool wasOpening=entry.Value.Opening;
                 entry.Value.Sync(entry.Key.Closed(count));
+                if(!wasOpening && entry.Value.Opening) kit.Sound?.Play(Cue.Layer);
                 OpeningLayer|=entry.Value.Opening;
             }
             foreach(var entry in doors)
@@ -132,22 +126,39 @@ namespace TrainOut
             }
         }
 
+        internal void HitBarrier(Piece train,Track track,Camera lens)
+        {
+            if(track.Lock!=0) keys[track.Lock].Impact();
+            else if(board.Ferry?.Crossing.Track==track)
+            {
+                ShowMark(train,false,track.BarrierCentre,0,lens);
+                return;
+            }
+            else rocks[track].Impact();
+            var point=Vector2.Lerp(track.At(track.BarrierStop),track.BarrierCentre,.5f);
+            ShowMark(train,false,point,0,lens);
+        }
+
         Lead feedbackLead;
         public void Pulse(Piece p)
         {
+            if(board.Frozen(p)>0)
+            {
+                ice[p].Shake();
+                return;
+            }
             if(feedback)
             {
                 feedback.localScale=Vector3.one;
                 feedbackLead?.Render();
             }
-            feedback=board.Frozen(p)>0 ? ice[p].Node :
-                p.Track.Gate>board.Cleared ? rocks[p.Track].Node :
-                board.NeedsKey(p.Track) ? keys[p.Track.Lock].Lock : Trains[p].Chassis;
-            feedbackLead=feedback==Trains[p].Chassis ? Trains[p].Cord : null;
+            feedback=Trains[p].Chassis;
+            feedbackLead=Trains[p].Cord;
             feedbackTime=.22f;
         }
         public void UpdateFeedback(float dt)
         {
+            UpdateDetails(dt);
             UpdateRolls(dt);
             foreach(var block in ice.Values) block.Animate(dt);
             foreach(var rock in rocks.Values) rock.Animate(dt);
@@ -166,7 +177,9 @@ namespace TrainOut
             TurningKey=false;
             foreach(var pair in keys.Values)
             {
+                bool locked=pair.Latched;
                 pair.Animate(dt,Covered(pair.Target));
+                if(locked && !pair.Latched) kit.Sound?.Play(Cue.Key);
                 TurningKey|=pair.Busy;
             }
             if(feedbackTime<=0) return;

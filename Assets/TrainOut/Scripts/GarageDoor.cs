@@ -123,6 +123,7 @@ namespace TrainOut
             {
                 pulse=0;
                 Opening=count>0;
+                if(Opening) kit.Sound?.Play(Cue.Door);
                 if(!Opening) root.gameObject.SetActive(false);
             }
             else if(count>0) pulse=.18f;

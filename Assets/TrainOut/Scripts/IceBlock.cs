@@ -37,8 +37,8 @@ namespace TrainOut
                 triangles[j]=j;
                 triangles[j+1]=i<5?j+1:j+2;
                 triangles[j+2]=i<5?j+2:j+1;
-                colors[j]=new Color32(72,208,255,0);
-                colors[j+1]=new Color32(148,239,255,0);
+                colors[j]=new Color32(26,167,249,0);
+                colors[j+1]=new Color32(105,227,255,0);
                 colors[j+2]=new Color32(231,254,255,0);
             }
             Chip.vertices=vertices;
@@ -59,8 +59,8 @@ namespace TrainOut
         readonly float width;
         Transform[] chips;
         int count;
-        float bounce,burst;
-        const float BreakTime=.36f;
+        float bounce,burst,shake,shakeFrom;
+        const float BreakTime=.42f,ShakeTime=.30f;
         public readonly Transform Node;
         bool Breaking=>burst>0;
 
@@ -118,7 +118,8 @@ namespace TrainOut
                 engine.sharedMaterial=cable.Renderer.sharedMaterial=kit.Solid;
                 engine.transform.localScale=originalScale;
                 face.gameObject.SetActive(false);
-                bounce=0;
+                bounce=shake=0;
+                face.SetLocalPositionAndRotation(Vector3.zero,Quaternion.identity);
                 if(visible) Break();
             }
             // Freezing and thawing move the socket with the scaled cab.
@@ -128,6 +129,7 @@ namespace TrainOut
 
         void Break()
         {
+            kit.Sound?.Play(Cue.Ice);
             burst=BreakTime;
             chips=new Transform[8];
             for(int i=0;i<chips.Length;i++)
@@ -135,8 +137,25 @@ namespace TrainOut
             Animate(0);
         }
 
+        public void Shake()
+        {
+            if(count<=0) return;
+            shakeFrom=face.localPosition.x;
+            shake=ShakeTime;
+        }
+
         public void Animate(float dt)
         {
+            if(shake>0)
+            {
+                // Move only the shell. Keep the engine, cable and break origin fixed.
+                shake=Mathf.Max(0,shake-dt);
+                float phase=1-shake/ShakeTime;
+                float wave=Mathf.Sin(4*Mathf.PI*phase)*(1-phase);
+                float offset=Mathf.Lerp(shakeFrom,width*.055f*wave,phase*10);
+                face.SetLocalPositionAndRotation(Vector3.right*offset,
+                    Quaternion.AngleAxis(-55*offset/width,Vector3.forward));
+            }
             if(bounce>0)
             {
                 bounce=Mathf.Max(0,bounce-dt);
@@ -153,15 +172,17 @@ namespace TrainOut
                     ToyKit.Release(shard.gameObject);
                     continue;
                 }
-                // Different launch speeds, common gravity and no random state.
+                // Fan the four pairs apart so the larger facets clear the cab.
+                int row=i/2;
                 float side=i%2==0?-1:1;
-                float speed=.26f+.09f*((i*3)%5);
-                float rise=.44f+.19f*((i*5)%7);
-                float x=side*(.26f+speed*t);
-                float y=-.28f+.18f*(i/2)+rise*t-1.18f*t*t;
+                float speed=.39f+.12f*((i*3)%5);
+                float rise=.39f+.31f*row+.09f*side;
+                float x=side*(.32f+speed*t);
+                float y=-.30f+.20f*row+rise*t-1.18f*t*t;
                 shard.localPosition=new Vector3(width*x,width*y,-.25f);
                 shard.localRotation=Quaternion.Euler(i*21+410*t,side*330*t,i*47+side*240*t);
-                shard.localScale=Vector3.one*(width*(.09f+.025f*(i%4))*(1-Mathf.SmoothStep(0,1,(t-.27f)/.73f)));
+                float size=width*(.18f+.05f*(i%4));
+                shard.localScale=Vector3.one*Mathf.SmoothStep(size,0,(t-.4f)/.6f);
             }
             if(!Breaking) chips=null;
         }

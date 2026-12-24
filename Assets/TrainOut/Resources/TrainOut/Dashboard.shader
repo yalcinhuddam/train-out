@@ -2,6 +2,7 @@ Shader "TrainOut/Dashboard"
 {
     Properties
     {
+        _Break ("Heart split",Float) = 0
         _Paint ("Paint", Color) = (1,1,1,1)
         [Enum(Floor,0,Level,1,Heart,2,Gear,3)] _Icon ("Icon", Float) = 0
     }
@@ -18,7 +19,7 @@ Shader "TrainOut/Dashboard"
             #pragma target 3.0
             #include "UnityCG.cginc"
             half4 _Paint;
-            float _Icon;
+            float _Icon, _Break;
             struct V {float4 pos:SV_POSITION; float2 p:TEXCOORD0;};
             V vert(float4 vertex:POSITION, float2 uv:TEXCOORD0)
             {
@@ -59,6 +60,15 @@ Shader "TrainOut/Dashboard"
                         saturate(.08*r+.21*r*r)),1);
                 }
                 float aa=max(.01,abs(ddx(p.x)));
+                float fade=1;
+                if(_Icon==2 && _Break>0)
+                {
+                    p.y+=26*_Break*_Break-6*sin(3.14159*_Break);
+                    float crack=4*abs(frac(p.y/21+.5)*2-1)-2;
+                    float gap=14*smoothstep(0,.8,_Break);
+                    fade=(1-smoothstep(.52,1,_Break))*smoothstep(gap-aa,gap+aa,abs(p.x-crack));
+                    p.x-=sign(p.x-crack)*gap;
+                }
                 float d=outline(p);
                 float depth=_Icon==1 ? 6 : 2.7;
                 float base=outline(p+float2(0,depth));
@@ -67,7 +77,7 @@ Shader "TrainOut/Dashboard"
                 shadow*=smoothstep(-.1,.75,.63-p.y/62);
                 float edge=saturate(.5-min(d,base)/aa);
                 float alpha=edge+(1-edge)*shadow;
-                if(edge==0) return half4(.08,.115,.19,shadow);
+                if(edge==0) return half4(.08,.115,.19,shadow*fade);
 
                 float bevel=_Icon==1 ? 10 : _Icon==2 ? 13 : 6.8;
                 float2 slope=float2(outline(p+float2(1,0))-d,outline(p+float2(0,1))-d);
@@ -95,7 +105,7 @@ Shader "TrainOut/Dashboard"
                 col=lerp(col,half3(1,1,1),saturate(glint));
                 half3 wall=_Paint.rgb*lerp(.43,.80,saturate(-base/depth));
                 col=lerp(col,wall,saturate(.5+d/aa));
-                return half4(lerp(half3(.08,.115,.19),col,edge/max(.001,alpha)),alpha);
+                return half4(lerp(half3(.08,.115,.19),col,edge/max(.001,alpha)),alpha*fade);
             }
             ENDCG
         }

@@ -24,7 +24,7 @@ namespace TrainOut
             RollingRails=false;
             foreach(var roll in rolls)
             {
-                if(roll.Active) roll.Advance(dt);
+                if(roll.Active) roll.Advance(dt,this);
                 RollingRails|=roll.Active;
             }
         }
@@ -34,7 +34,7 @@ namespace TrainOut
         sealed class RailRoll
         {
             const float RailHeight=.14f, Core=.095f, Pitch=.185f/(2*Mathf.PI);
-            const float CloseTime=.10f, MaxRadius=.38f;
+            const float CloseTime=.17f, MaxRadius=.38f;
             const int Sides=12;
             readonly ToyKit kit;
             readonly Mesh mesh,shadow;
@@ -50,7 +50,7 @@ namespace TrainOut
             readonly Vector2[] circle=new Vector2[Sides];
             Track track;
             Portal portal;
-            float elapsed,duration,travel,units,baseZ;
+            float elapsed,duration,travel,units,baseZ,dustAt;
             int previous;
             public bool Active=>portal!=null;
 
@@ -81,17 +81,19 @@ namespace TrainOut
                 portal=exit;
                 portal.Rolling=true;
                 elapsed=0;
+                dustAt=.05f;
                 baseZ=track.Straight ? (track.Vertical ? -.17f : -.22f) : -.2f;
                 units=track.Straight ? Vector3.Distance(At(track.Start),At(track.Exit))/track.Length : .01f;
                 travel=track.Length+exit.Offset;
                 duration=Mathf.Clamp(.395f+.025f*travel*units,.46f,.79f);
+                kit.Sound?.Play(Cue.Roll,speed:.62f*TrainGame.AnimationSpeed/duration);
                 surface.sharedMaterial=kit.Solid;
                 contact.sharedMaterial=kit.Soft;
                 surface.enabled=contact.enabled=true;
                 Draw(0);
             }
 
-            public void Advance(float dt)
+            public void Advance(float dt,Playfield field)
             {
                 elapsed+=dt;
                 if(elapsed<duration)
@@ -99,12 +101,20 @@ namespace TrainOut
                     float t=elapsed/duration;
                     // Lift the first few sleepers gently, keep momentum as
                     // the last turn runs through the portal's clipping plane.
-                    Draw((travel+78)*t*(.45f+t*(1.55f-t)));
+                    float front=(travel+78)*t*(.45f+t*(1.55f-t));
+                    Draw(front);
+                    if(elapsed>=dustAt && front<travel-45)
+                    {
+                        field.Dust(Ground(front),2);
+                        dustAt=elapsed+.11f;
+                    }
                     return;
                 }
                 surface.enabled=contact.enabled=false;
                 float close=(elapsed-duration)/CloseTime;
-                portal.Root.localScale=Vector3.one*(1-Mathf.SmoothStep(0,1,close));
+                float squeeze=Mathf.Sin(Mathf.PI*Mathf.Clamp01(close/.42f));
+                float size=1-Mathf.SmoothStep(0,1,(close-.32f)/.68f);
+                portal.Root.localScale=new Vector3(1+.09f*squeeze,1,1-.16f*squeeze)*(size*track.Gauge);
                 if(close<1) return;
                 portal.Root.gameObject.SetActive(false);
                 portal.Rolling=false;

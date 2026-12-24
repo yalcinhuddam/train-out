@@ -7,6 +7,7 @@ namespace TrainOut
     public sealed class CableImpact
     {
         public const float PressTime=.15f, Hold=.04f, ReturnTime=.275f, Duration=.51f;
+        internal const float BendReach=215;
         const float Release=PressTime+Hold;
         readonly float[] weights;
         readonly Vector2 axis;
@@ -40,7 +41,7 @@ namespace TrainOut
             float centre=weights[contact], total=weights[weights.Length-1];
             for(int i=1;i<wire.Length-1;i++)
             {
-                float reach=Mathf.Min(215,i<contact?centre:total-centre);
+                float reach=Mathf.Min(BendReach,i<contact?centre:total-centre);
                 float t=Mathf.Abs(weights[i]-centre)/Mathf.Max(.001f,reach);
                 weights[i]=1-Mathf.SmoothStep(0,1,(t-.07f)/.93f);
             }

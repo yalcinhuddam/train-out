@@ -8,10 +8,43 @@ namespace TrainOut
     // Rail points run from the back of the line toward its exit.
     public static class Layouts
     {
-        public const int Count=70;
+        public const int Count=100;
+        // Campaign positions are saved in player progress. IDs identify the
+        // geometry independent of its position, including in editor fixtures.
+        static readonly int[] Order=new int[Count]
+        {
+             1,  2,  3,  4, 36,  5,  6,  7,  9,  8,  // 1–10
+            35, 10, 11, 12, 13, 26, 27, 14, 19, 15,  // 11–20
+            17, 16, 24, 18, 25, 34, 31, 23, 33, 20,  // 21–30
+            21, 22, 30, 29, 55, 62, 37, 28, 43, 61,  // 31–40
+            41, 58, 32, 60, 50, 52, 38, 51, 47, 48,  // 41–50
+            39, 56, 46, 54, 44, 64, 53, 57, 59, 65,  // 51–60
+            67, 66, 68, 69, 63, 70, 40, 42, 49, 45,  // 61–70
+            71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
+            81, 82, 83, 84, 85, 86, 87, 88, 89, 90,
+            91, 92, 93, 94, 95, 96, 97, 98, 99,100,
+        };
+        public const int HintLevel=14, ZoomLevel=25, LinkedLevel=60, WideLevel=80;
+        public static int LayoutId(int index)=>index>=0 && index<Count ? Order[index]
+            : throw new System.ArgumentOutOfRangeException(nameof(index));
+        public static int IndexOf(int id)=>System.Array.IndexOf(Order,id);
+
+        public static string Difficulty(int number)
+        {
+            switch(number)
+            {
+                case 15: case 17: case 21: case 25: case 33: case 37:
+                case 45: case 49: case 57: case 61: case 69:
+                case 71: case 75: case 77: case 81: case 83: case 91: case 97: return "MEDIUM";
+                case 23: case 35: case 47: case 59: case 73: case 79: case 85: case 89: case 92: case 95: return "HARD";
+                case 29: case 41: case 53: case 65: case 78: case 88: case 93: case 99: case 100: return "SUPER HARD";
+                default: return "";
+            }
+        }
+
         public static Puzzle Get(int index)
         {
-            int level=index+1;
+            int level=LayoutId(index);
             float scale;
             int seconds=level==19 || level==24?135:level==17 || level==18 || level==22 || level==23?165:180;
             switch(level)
@@ -46,39 +79,39 @@ namespace TrainOut
                 case 28: scale=5.8f; seconds=150; break;
                 case 29: scale=12.5f; seconds=120; break;
                 case 30: scale=5.4f; seconds=165; break;
-                case 31: scale=9f; seconds=150; break;
+                case 31: scale=9f; seconds=180; break;
                 case 32: scale=7.7f; seconds=165; break;
                 case 33: scale=9.9f; seconds=150; break;
                 case 34: scale=9.5f; seconds=135; break;
                 case 35: scale=5.7f; seconds=180; break;
-                case 36: scale=7.2f; seconds=180; break;
+                case 36: scale=3.95f; seconds=180; break;
                 case 37: scale=9.3f; seconds=165; break;
                 case 38: scale=12f; seconds=165; break;
-                case 39: scale=15f; seconds=120; break;
+                case 39: scale=15f; seconds=180; break;
                 case 40: scale=8.7f; seconds=165; break;
                 case 41: scale=8f; seconds=150; break;
                 case 42: scale=7.3f; seconds=165; break;
                 case 43: scale=10.8f; seconds=150; break;
                 case 44: scale=7.7f; seconds=135; break;
                 case 45: scale=7.5f; seconds=165; break;
-                case 46: scale=16f; seconds=150; break;
+                case 46: scale=16f; seconds=180; break;
                 case 47: scale=7.5f; seconds=150; break;
                 case 48: scale=8.3f; seconds=150; break;
-                case 49: scale=8.9f; seconds=120; break;
+                case 49: scale=8.9f; seconds=135; break;
                 case 50: scale=6.9f; seconds=180; break;
                 case 51: scale=6.9f; seconds=180; break;
                 case 52: scale=7.1f; seconds=165; break;
                 case 53: scale=8.3f; seconds=165; break;
-                case 54: scale=8.2f; seconds=135; break;
+                case 54: scale=8.2f; seconds=165; break;
                 case 55: scale=10.1f; seconds=165; break;
                 case 56: scale=6.8f; seconds=150; break;
                 case 57: scale=7f; seconds=165; break;
                 case 58: scale=9f; seconds=150; break;
-                case 59: scale=7.9f; seconds=120; break;
+                case 59: scale=7.9f; seconds=150; break;
                 case 60: scale=7.3f; seconds=165; break;
-                case 61: scale=5.9f; seconds=150; break;
+                case 61: scale=3f; seconds=150; break;
                 case 62: scale=6.1f; seconds=165; break;
-                case 63: scale=10f; seconds=150; break;
+                case 63: scale=10f; seconds=165; break;
                 case 64: scale=7.3f; seconds=135; break;
                 case 65: scale=5.2f; seconds=180; break;
                 case 66: scale=5.1f; seconds=180; break;
@@ -86,87 +119,141 @@ namespace TrainOut
                 case 68: scale=4.1f; seconds=165; break;
                 case 69: scale=7.8f; seconds=120; break;
                 case 70: scale=11.2f; seconds=165; break;
+                case 71: scale=7.8f; seconds=165; break;
+                case 72: scale=8.4f; seconds=165; break;
+                case 73: scale=10f; seconds=180; break;
+                case 74: scale=7.6f; seconds=150; break;
+                case 75: scale=10f; seconds=165; break;
+                case 76: scale=8.4f; seconds=165; break;
+                case 77: scale=8.7f; seconds=180; break;
+                case 78: scale=9.4f; seconds=165; break;
+                case 79: scale=9.8f; seconds=180; break;
+                case 80: scale=5.4f; seconds=180; break;
+                case 81: scale=7.1f; seconds=165; break;
+                case 82: scale=8f; seconds=165; break;
+                case 83: scale=9.1f; seconds=165; break;
+                case 84: scale=8.5f; seconds=150; break;
+                case 85: scale=8f; seconds=165; break;
+                case 86: scale=8.8f; seconds=165; break;
+                case 87: scale=9.1f; seconds=165; break;
+                case 88: scale=10.5f; seconds=180; break;
+                case 89: scale=10.1f; seconds=180; break;
+                case 90: scale=7.8f; seconds=150; break;
+                case 91: scale=8.6f; seconds=165; break;
+                case 92: scale=9.6f; seconds=180; break;
+                case 93: scale=9.9f; seconds=150; break;
+                case 94: scale=9.8f; seconds=180; break;
+                case 95: scale=10.1f; seconds=180; break;
+                case 96: scale=8.6f; seconds=165; break;
+                case 97: scale=8.9f; seconds=165; break;
+                case 98: scale=8.7f; seconds=165; break;
+                case 99: scale=10.3f; seconds=180; break;
+                case 100: scale=9.5f; seconds=180; break;
                 default: throw new System.ArgumentOutOfRangeException(nameof(index));
             }
-            var board=new Puzzle(seconds);
-            float offsetX=0,offsetY=0;
-            Vector2 Pt(float x,float y)=>new Vector2(582+(x+offsetX-200)*scale,675.5f+(y+offsetY-290)*scale);
-            Track current=null;
-            Shutter cover=null;
-            void Panel(int count,int x,int y,int width,int height)
-            {
-                cover=new Shutter(new Rect(Pt(x,y),new Vector2(width,height)*scale),count);
-                board.Shutters.Add(cover);
-            }
-            int topStart=0;
-            Rect layerArea=default;
-            void Top(int x,int y,int width,int height)
-            {
-                topStart=board.Pieces.Count;
-                layerArea=new Rect(Pt(x,y),new Vector2(width,height)*scale);
-            }
-            void Below()
-            {
-                var top=board.Pieces.GetRange(topStart,board.Pieces.Count-topStart);
-                cover=new Shutter(layerArea,top.Count,top);
-                board.Shutters.Add(cover);
-            }
-            void Outside()=>cover=null;
+            var layout=new LayoutBuilder(scale,seconds);
+            if(level<=70) layout.Populate(level);
+            else layout.Express(level);
+            return layout.Finish();
+        }
 
-            // The two calls can be on different tracks. Build the shared
-            // lead once both starting positions and exits are known.
-            Dictionary<Paint,(Track track,Vector2 home)> ends=null;
-            void Couple(Paint paint,int x,int y)
-            {
-                ends??=new Dictionary<Paint,(Track,Vector2)>();
-                if(!ends.TryGetValue(paint,out var first))
-                {
-                    ends.Add(paint,(current,Pt(x,y)));
-                    return;
-                }
-                ends.Remove(paint);
-                var a=new Piece(first.track,paint,first.home,Pt(x,y),null,0,.5f,null,0,current);
-                var b=new Piece(current,paint,Pt(x,y),first.home,null,0,.5f,null,0,first.track);
-                a.Partner=b;
-                b.Partner=a;
-                b.Follower=true;
-                board.Pieces.Add(a);
-                board.Pieces.Add(b);
-            }
-            void Path(int gate,int key,int padlock,params int[] xy)
-            {
-                var points=new List<Vector2>{Pt(xy[0],xy[1])};
-                void Add(Vector2 v){if((points[points.Count-1]-v).sqrMagnitude>.01f)points.Add(v);}
-                for(int i=2;i<xy.Length-2;i+=2)
-                {
-                    var p=Pt(xy[i],xy[i+1]);
-                    var before=Pt(xy[i-2],xy[i-1])-p;
-                    var after=Pt(xy[i+2],xy[i+3])-p;
-                    float radius=Mathf.Min(32*scale,Mathf.Min(before.magnitude,after.magnitude)*.5f);
-                    var a=p+before.normalized*radius;
-                    var b=p+after.normalized*radius;
-                    Add(a);
-                    for(int j=1;j<=8;j++)
-                    {
-                        float t=j/8f;
-                        Add(Vector2.Lerp(Vector2.Lerp(a,p,t),Vector2.Lerp(p,b,t),t));
-                    }
-                }
-                Add(Pt(xy[xy.Length-2],xy[xy.Length-1]));
-                current=new Track(points,gate,key,padlock,cover);
-                board.Tracks.Add(current);
-            }
-            void Rail(int x,int y,int endX,int endY,int gate=0,int key=0,int padlock=0)
-                =>Path(gate,key,padlock,x,y,endX,endY);
-            // The rail determines the working length. Bow sets the side and minimum
-            // curvature, lean biases the extra slack toward one end.
-            // viaY and bend specify deliberate crossings or a detour around a rail.
-            void T(Paint paint,int x,int y,int sx,int sy,int ice=0,int? viaY=null,float bend=.5f,float? bow=null,float lean=0)
-            {
-                float? bottom=viaY.HasValue ? Pt(0,viaY.Value).y : (float?)null;
-                board.Pieces.Add(new Piece(current,paint,Pt(x,y),Pt(sx,sy),bottom,ice,bend,bow*scale,lean));
-            }
+    }
 
+    internal sealed partial class LayoutBuilder
+    {
+        readonly Puzzle board;
+        readonly float scale;
+        public LayoutBuilder(float scale,int seconds)
+        {
+            this.scale=scale;
+            board=new Puzzle(seconds);
+        }
+        public Puzzle Finish()
+        {
+            if(ends!=null && ends.Count!=0) throw new System.InvalidOperationException("Unmatched train");
+            board.PlaceBarriers();
+            return board;
+        }
+        float offsetX=0,offsetY=0;
+        Vector2 Pt(float x,float y)=>new Vector2(582+(x+offsetX-200)*scale,675.5f+(y+offsetY-290)*scale);
+        Track current=null;
+        Shutter cover=null;
+        void Panel(int count,int x,int y,int width,int height)
+        {
+            cover=new Shutter(new Rect(Pt(x,y),new Vector2(width,height)*scale),count);
+            board.Shutters.Add(cover);
+        }
+        int topStart=0;
+        Rect layerArea=default;
+        void Top(int x,int y,int width,int height)
+        {
+            topStart=board.Pieces.Count;
+            layerArea=new Rect(Pt(x,y),new Vector2(width,height)*scale);
+        }
+        void Below()
+        {
+            var top=board.Pieces.GetRange(topStart,board.Pieces.Count-topStart);
+            cover=new Shutter(layerArea,top.Count,top);
+            board.Shutters.Add(cover);
+        }
+        void Outside()=>cover=null;
+
+        // The two calls can be on different tracks. Build the shared
+        // lead once both starting positions and exits are known.
+        Dictionary<Paint,(Track track,Vector2 home)> ends=null;
+        void Couple(Paint paint,int x,int y)
+        {
+            ends??=new Dictionary<Paint,(Track,Vector2)>();
+            if(!ends.TryGetValue(paint,out var first))
+            {
+                ends.Add(paint,(current,Pt(x,y)));
+                return;
+            }
+            ends.Remove(paint);
+            var a=new Piece(first.track,paint,first.home,Pt(x,y),null,0,.5f,null,0,current);
+            var b=new Piece(current,paint,Pt(x,y),first.home,null,0,.5f,null,0,first.track);
+            a.Partner=b;
+            b.Partner=a;
+            b.Follower=true;
+            board.Pieces.Add(a);
+            board.Pieces.Add(b);
+        }
+        void Path(int gate,int key,int padlock,params int[] xy)
+        {
+            var points=new List<Vector2>{Pt(xy[0],xy[1])};
+            void Add(Vector2 v){if((points[points.Count-1]-v).sqrMagnitude>.01f)points.Add(v);}
+            for(int i=2;i<xy.Length-2;i+=2)
+            {
+                var p=Pt(xy[i],xy[i+1]);
+                var before=Pt(xy[i-2],xy[i-1])-p;
+                var after=Pt(xy[i+2],xy[i+3])-p;
+                float radius=Mathf.Min(32*scale,Mathf.Min(before.magnitude,after.magnitude)*.5f);
+                var a=p+before.normalized*radius;
+                var b=p+after.normalized*radius;
+                Add(a);
+                for(int j=1;j<=8;j++)
+                {
+                    float t=j/8f;
+                    Add(Vector2.Lerp(Vector2.Lerp(a,p,t),Vector2.Lerp(p,b,t),t));
+                }
+            }
+            Add(Pt(xy[xy.Length-2],xy[xy.Length-1]));
+            current=new Track(points,gate,key,padlock,cover);
+            board.Tracks.Add(current);
+        }
+        void Rail(int x,int y,int endX,int endY,int gate=0,int key=0,int padlock=0)
+            =>Path(gate,key,padlock,x,y,endX,endY);
+        // The rail determines the working length. Bow sets the side and minimum
+        // curvature, lean biases the extra slack toward one end.
+        // viaY and bend specify deliberate crossings or a detour around a rail.
+        void T(Paint paint,int x,int y,int sx,int sy,int ice=0,int? viaY=null,float bend=.5f,float? bow=null,float lean=0)
+        {
+            float? bottom=viaY.HasValue ? Pt(0,viaY.Value).y : (float?)null;
+            board.Pieces.Add(new Piece(current,paint,Pt(x,y),Pt(sx,sy),bottom,ice,bend,bow*scale,lean));
+        }
+
+        public void Populate(int level)
+        {
             switch(level)
             {
                 case 1:
@@ -186,6 +273,10 @@ namespace TrainOut
                     T(Sun,149,265,134,299,bow:4);
                     Rail(207,265,337,265);
                     T(Red,240,265,89,226,viaY:332,bend:.56f);
+                    // Keep the controller below the yellow engine and its pad as the lead reels in.
+                    board.Pieces[board.Pieces.Count-1].RetrievalPath=new[]{
+                        Pt(198,315),Pt(153,341),Pt(108,339),Pt(100,305)
+                    };
                     T(Sky,302,265,266,330,bow:5);
                     break;
                 case 4:
@@ -227,7 +318,7 @@ namespace TrainOut
                     Rail(322,283,322,118);
                     T(Sun,322,194,280,115,ice:2);
                     Rail(155,157,155,403);
-                    T(Lime,155,240,73,322,ice:4);
+                    T(Lime,155,240,73,322,ice:1);
                     T(Lime,155,323,73,364);
                     Rail(239,157,239,403);
                     T(Red,239,240,322,322,ice:4);
@@ -239,13 +330,13 @@ namespace TrainOut
                     Rail(173,113,91,113);
                     T(Sun,137,113,71,147);
                     Rail(227,113,308,113);
-                    T(Orange,265,113,328,151,ice:3);
+                    T(Orange,265,113,328,151);
                     Rail(277,201,113,201);
                     T(Orange,163,201,260,232,ice:2,bow:5,lean:-1.65f);
                     T(Lime,235,201,135,244);
                     Rail(200,290,74,290);
                     T(Blue,112,290,71,373,ice:6);
-                    T(Lime,154,290,122,373,ice:4,bow:5,lean:-1.3f);
+                    T(Lime,154,290,122,373,bow:5,lean:-1.3f);
                     Rail(218,290,323,290);
                     T(Sun,243,290,274,377,ice:7);
                     T(Red,289,290,320,373,ice:5);
@@ -423,7 +514,7 @@ namespace TrainOut
                     Rail(235,255,319,255); T(Orange,266,255,234,213,bow:-5);
                     Rail(34,378,34,288); T(Green,34,346,116,336);
                     Rail(362,393,362,288);
-                    T(Sun,362,331,282,294,bow:-7); T(Red,362,393,319,340,bow:3);
+                    T(Sun,362,331,282,294,bow:-7); T(Red,362,393,319,347,bow:3);
                     Rail(183,419,74,419,padlock:2);
                     T(Violet,116,419,74,294); T(Lime,169,419,116,459);
                     Rail(217,419,321,419,padlock:1);
@@ -441,13 +532,13 @@ namespace TrainOut
                     T(Red,198,427,160,363,ice:2); T(Violet,302,427,261,303,bow:5,lean:-1.3f);
                     break;
                 case 23:
-                    Rail(90,153,290,153,key:1);
+                    Rail(90,153,290,153);
                     T(Orange,90,153,189,87,ice:7); T(Pink,185,153,224,194,bow:5);
                     Rail(330,219,96,219);
                     T(Lime,156,219,96,254,ice:1); T(Lime,189,219,239,124,ice:3,viaY:241);
                     T(Violet,330,219,262,249,ice:9,bow:5,lean:-1.65f);
                     Rail(222,290,101,290,1); T(Orange,204,290,211,316,bow:-5);
-                    Rail(300,351,89,351,padlock:1);
+                    Rail(300,351,89,351,gate:2);
                     T(Red,156,351,64,377); T(Violet,300,351,159,267,viaY:363,bend:.24f);
                     Rail(80,417,303,417);
                     T(Violet,80,417,251,455); T(Pink,141,417,219,438,ice:2,bow:5,lean:-1.65f);
@@ -456,7 +547,7 @@ namespace TrainOut
                 case 24:
                     Rail(315,117,83,117);
                     T(Green,122,117,185,204,viaY:210); T(Violet,315,117,203,273,ice:8,bow:24);
-                    Rail(81,179,260,179,key:1);
+                    Rail(81,179,260,179);
                     T(Violet,81,179,211,84,viaY:194,bend:.2f); T(Green,211,179,245,227,ice:2,bow:5);
                     Rail(211,242,79,242);
                     T(Green,112,242,81,326); T(Violet,180,242,113,294,ice:6,bow:4);
@@ -464,7 +555,7 @@ namespace TrainOut
                     Rail(150,315,275,315,4);
                     T(Red,150,315,204,382,bow:-3); T(Violet,214,315,280,238,bow:4);
                     Rail(242,368,84,368); T(Green,144,368,183,290,ice:4,viaY:386,bend:.4f);
-                    Rail(81,430,312,430,padlock:1);
+                    Rail(81,430,312,430,gate:2);
                     T(Violet,81,430,119,346,viaY:442,bend:.42f); T(Green,180,430,262,363,bow:5);
                     break;
                 case 25:
@@ -597,7 +688,7 @@ namespace TrainOut
                     T(Red,235,260,198,194,bow:4);
                     T(Red,235,312,246,282,bow:-5);
                     Path(0,0,0,195,447,158,468,158,396);
-                    T(Sun,195,447,166,426,bow:5);
+                    T(Sun,182,454,166,426,bow:5);
                     Path(0,0,0,214,459,235,449,235,385);
                     T(Sun,214,459,286,422);
                     T(Sky,235,401,273,378,ice:3);
@@ -661,9 +752,9 @@ namespace TrainOut
                     T(Red,260,89,288,103,bow:3);
                     Rail(97,173,186,173,padlock:2);
                     T(Sky,97,173,147,146,ice:9);
-                    T(Sun,163,173,124,200,bow:-5,lean:1.65f);
+                    T(Sun,156,173,124,200,bow:-5,lean:1.65f);
                     Rail(308,173,217,173,padlock:1);
-                    T(Blue,241,173,211,199);
+                    T(Blue,248,173,211,199);
                     T(Sky,308,173,256,146,ice:14);
                     Rail(91,226,144,302);
                     T(Green,91,226,194,233);
@@ -750,26 +841,18 @@ namespace TrainOut
                     Rail(364,465,364,345);
                     T(Sun,364,465,298,404);
                     T(Red,364,388,322,367);
-                    Rail(187,405,270,437);
-                    T(Green,245,426,201,185);
                     break;
                 case 36:
-                    Rail(100,405,100,127);
-                    T(Blue,100,153,67,292,bow:-5,lean:1.65f);
-                    Rail(151,119,151,402);
-                    T(Orange,151,146,115,275,bow:-5);
-                    T(Green,151,250,235,315);
-                    T(Violet,151,306,172,358,bow:-5);
-                    Rail(242,117,242,244);
-                    T(Pink,242,117,315,164,bow:-5);
-                    T(Sun,242,213,178,123);
-                    Rail(335,380,335,124);
-                    T(Red,335,186,210,245,bow:-2);
-                    T(Sky,335,267,244,330,bow:5,lean:-1.3f);
-                    Rail(138,474,336,474);
-                    T(Red,138,474,249,369,bow:4);
-                    T(Sun,241,474,276,401,bow:5);
-                    T(Pink,276,474,314,345,bow:3);
+                    Rail(325,183,75,183);
+                    T(Sun,207,183,154,111,bow:5);
+                    T(Blue,291,183,213,111,bow:5);
+                    Rail(235,258,75,258);
+                    T(Red,138,258,103,111,bow:-5);
+                    Rail(75,365,325,365);
+                    T(Pink,193,365,246,293,bow:5);
+                    T(Green,109,365,187,293,bow:5);
+                    Rail(165,440,325,440);
+                    T(Sky,262,440,297,293,bow:-5);
                     break;
                 case 37:
                     Path(3,0,0,50,198,50,89,182,89);
@@ -863,9 +946,9 @@ namespace TrainOut
                     Path(0,0,0,300,158,319,169,319,194);
                     T(Orange,311,167,341,110);
                     Path(0,0,0,185,137,169,137,169,157,151,157);
-                    T(Sky,172,140,168,163,bow:5);
+                    T(Sky,169,145,168,163,bow:5);
                     Path(0,0,0,215,137,231,137,231,157,249,157);
-                    T(Sky,228,140,232,163,bow:5);
+                    T(Sky,231,145,232,163,bow:5);
                     Path(0,0,0,119,260,100,232,125,168,139,168);
                     T(Brown,90,209,15,318,bow:-2);
                     T(Green,115,182,146,190);
@@ -901,9 +984,9 @@ namespace TrainOut
                     T(Red,284,308,335,405);
                     T(Sun,250,373,221,410);
                     Path(0,0,0,180,371,165,350,189,363);
-                    T(Brown,171,356,197,411);
+                    T(Brown,171,356,196,411);
                     Path(0,0,0,220,371,235,350,211,363);
-                    T(Brown,229,356,203,411);
+                    T(Brown,229,356,204,411);
                     Path(0,0,0,143,403,133,440,75,471);
                     T(Orange,138,433,97,444,bow:-5);
                     Path(0,0,0,257,403,267,440,325,471);
@@ -1724,27 +1807,12 @@ namespace TrainOut
                     T(Sun,286,372,377,419,bow:-5,lean:1.3f);
                     break;
                 case 61:
-                    Rail(162,86,162,221,key:1);
-                    T(Pink,162,86,73,130,bow:-5,lean:0.45f);
-                    T(Sky,162,121,109,175,ice:4);
-                    T(Sun,162,157,188,189,bow:-3);
-                    T(Orange,162,193,73,239,bow:-4);
-                    Rail(233,86,233,221,key:2);
-                    T(Green,233,86,322,130,bow:-5,lean:0.45f);
-                    T(Sky,233,121,287,175,ice:4);
-                    T(Violet,233,157,135,290);
-                    T(Blue,233,193,322,239,bow:-4);
-                    Rail(55,335,162,335,padlock:2);
-                    T(Blue,55,335,120,397,bow:4);
-                    T(Pink,90,335,117,226);
-                    T(Lime,126,335,154,459,bow:10);
-                    Rail(339,335,233,335,padlock:1);
-                    T(Sun,339,335,275,397,bow:4);
-                    T(Sun,304,335,278,226);
-                    T(Pink,269,335,242,459,bow:10);
-                    Rail(198,370,198,477,gate:4);
-                    T(Orange,198,370,150,410,bow:-5);
-                    T(Pink,198,405,234,432,bow:-5);
+                    // The blue train's coordinate is the centre of its rear flatcar.
+                    Rail(200,445,200,165);
+                    T(Blue,200,382,273,421,bow:10);
+                    Rail(91,262,280,262);
+                    T(Red,131,262,119,336,bow:10);
+                    board.Ferry=new RailFerry(board.Pieces[0],board.Pieces[1]);
                     break;
                 case 62:
                     Rail(43,92,164,92,key:1);
@@ -1982,16 +2050,15 @@ namespace TrainOut
                     T(Red,153,427,182,280);
                     T(Blue,214,427,201,281,bow:-35);
                     Path(0,0,0,247,351,278,404,278,407);
-                    T(Sky,247,351,229,384);
+                    T(Sky,249,354,229,384);
                     T(Green,274,394,243,413,bow:-4);
                     Path(0,0,0,280,424,280,469,244,492,204,494);
                     T(Orange,276,459,253,389,bow:-2);
                     T(Sun,248,484,227,503,bow:5);
                     T(Brown,221,493,214,475,bow:5);
                     break;
-                default: throw new System.ArgumentOutOfRangeException(nameof(index));
+                default: throw new System.ArgumentOutOfRangeException(nameof(level));
             }
-            return board;
         }
     }
 }

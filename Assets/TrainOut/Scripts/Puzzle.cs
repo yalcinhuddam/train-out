@@ -16,6 +16,12 @@ namespace TrainOut
         public bool Straight => Points.Length==2;
         public bool Vertical => Straight && Start.x==Exit.x;
         public readonly int Gate, Key, Lock;
+        // Wide engines have a dedicated line and a matching portal.
+        public float Gauge { get; internal set; } = 1f;
+        // Distances on the same arc as the carriages, including curved rails.
+        public float BarrierAt { get; internal set; }
+        public float BarrierStop { get; internal set; }
+        public Vector2 BarrierCentre=>At(BarrierAt)+Vector2.up*6;
         public readonly Shutter Cover;
         public Track(List<Vector2> points,int gate,int key,int padlock,Shutter cover)
         {
@@ -65,6 +71,8 @@ namespace TrainOut
         public readonly float Start;
         public readonly Vector2[] Wire;
         public readonly float CableLength;
+        // Optional waypoints for the visible lead on a successful departure only.
+        internal Vector2[] RetrievalPath;
         readonly float[] remainingReach;
         readonly float exitReach;
         readonly Vector2[] offsets;
@@ -78,7 +86,8 @@ namespace TrainOut
         public Piece(Track track,Paint paint,Vector2 centre,Vector2 outlet,float? bottom,int ice,float bend,float? bowOverride,float lean,Track partnerTrack=null)
         {
             bool linked=partnerTrack!=null;
-            if(linked) outlet+=Vector2.up*26;
+            float mateStart=linked ? partnerTrack.Nearest(outlet) : 0;
+            if(linked) outlet=partnerTrack.At(mateStart)+Vector2.up*26;
             Track=track; Paint=paint; Outlet=outlet; Ice=ice;
             Start=track.Nearest(centre);
             Home=track.At(Start);
@@ -114,15 +123,21 @@ namespace TrainOut
             // The cable must reach every hitch position, including the outside
             // of a turn. A straight track has its maximum at one of its ends.
             float run=Track.Length-Start;
-            exitReach=Vector2.Distance(Attachment(run),linked?partnerTrack.Exit+Vector2.up*26:Outlet);
+            // A coupled engine travels the same fraction of its own rail. Its
+            // hitch turns through the bend even before both pieces are linked.
+            float mateRun=linked ? partnerTrack.Length-mateStart : 0;
+            Vector2 MateAt(float fraction)=>linked
+                ? SocketAt(partnerTrack,mateStart,Vector2.up*26,mateRun*fraction)
+                : Outlet;
+            exitReach=Vector2.Distance(Attachment(run),MateAt(1));
             float reach=exitReach;
-            if(!track.Straight)
+            if(!track.Straight || (linked && !partnerTrack.Straight))
             {
-                int steps=Mathf.Max(1,Mathf.CeilToInt(run/.5f));
+                int steps=Mathf.Max(1,Mathf.CeilToInt(Mathf.Max(run,mateRun)/.5f));
                 remainingReach=new float[steps+1];
                 for(int j=steps;j>=0;j--)
                 {
-                    reach=Mathf.Max(reach,Vector2.Distance(Attachment(run*j/steps),Outlet));
+                    reach=Mathf.Max(reach,Vector2.Distance(Attachment(run*j/steps),MateAt(j/(float)steps)));
                     remainingReach[j]=reach;
                 }
             }
@@ -238,10 +253,16 @@ namespace TrainOut
         public Vector2 Attachment(float travel)
         {
             if(Track.Straight) return Wire[0]+(Position(travel)-Home);
-            Vector2 dir=Track.Direction(Start+travel);
-            Vector2 a=Track.Direction(Start);
-            Vector2 delta=Wire[0]-Home;
-            return Position(travel)+delta*Vector2.Dot(a,dir)+new Vector2(-delta.y,delta.x)*(a.x*dir.y-a.y*dir.x);
+            return SocketAt(Track,Start,Wire[0]-Home,travel);
+        }
+
+        static Vector2 SocketAt(Track track,float start,Vector2 delta,float travel)
+        {
+            var position=track.At(start+travel);
+            if(track.Straight || travel==0) return position+delta;
+            Vector2 dir=track.Direction(start+travel);
+            Vector2 a=track.Direction(start);
+            return position+delta*Vector2.Dot(a,dir)+new Vector2(-delta.y,delta.x)*(a.x*dir.y-a.y*dir.x);
         }
     }
 
@@ -250,11 +271,15 @@ namespace TrainOut
         public readonly float Distance;
         public readonly Piece Obstacle;
         public readonly int WireIndex;
+        public readonly Vector2 WirePoint;
         public readonly bool Locked;
-        public bool Clear => !Locked && Obstacle==null;
-        public Move(float distance,Piece other=null,int wireIndex=-1,bool locked=false)
+        public readonly Track Barrier;
+        public bool Clear => !Locked && Obstacle==null && Barrier==null;
+        public Move(float distance,Piece other=null,int wireIndex=-1,bool locked=false,Vector2 wirePoint=default,Track barrier=null)
         {
             Distance=distance;Obstacle=other;WireIndex=wireIndex;Locked=locked;
+            WirePoint=wirePoint;
+            Barrier=barrier;
         }
     }
 
@@ -263,6 +288,7 @@ namespace TrainOut
         public readonly List<Piece> Pieces=new List<Piece>();
         public readonly List<Track> Tracks=new List<Track>();
         public readonly List<Shutter> Shutters=new List<Shutter>();
+        public RailFerry Ferry {get;internal set;}
         public readonly int Seconds;
         public Puzzle(int seconds){Seconds=seconds;}
         public bool Empty(Track track)=>!Pieces.Exists(p=>p.Track==track && !p.Gone);
@@ -284,43 +310,109 @@ namespace TrainOut
         }
         public bool NeedsKey(Track rail)=>rail.Lock!=0 && !Pieces.Exists(p=>p.Track.Key==rail.Lock && p.Gone);
         public bool Locked(Piece p)=>Held(p) || p.Partner!=null && Held(p.Partner);
-        public bool Held(Piece p)=>Hidden(p.Track)||Frozen(p)>0||p.Track.Gate>Cleared||NeedsKey(p.Track);
+        public bool Held(Piece p)=>Hidden(p.Track)||Frozen(p)>0 || (Ferry?.Carrier==p && Ferry.Docked);
+        public bool BarrierClosed(Track track)=>NeedsKey(track) || track.Gate>0 && Cleared<track.Gate ||
+            (Ferry?.Crossing.Track==track && !Ferry.Docked);
+
+        internal void PlaceBarriers()
+        {
+            foreach(var rail in Tracks)
+            {
+                if(rail.Gate==0 && rail.Lock==0) continue;
+                bool padlock=rail.Lock!=0;
+                float front=0;
+                foreach(var p in Pieces)
+                    if(p.Track==rail) front=Mathf.Max(front,p.Start);
+
+                // Reserve a short run-up and keep the barrier in front of the
+                // tunnel, especially when the entrance faces up the board.
+                var direction=rail.Direction(rail.Length);
+                float inset=(padlock?102:115)+32*Mathf.Max(0,direction.y);
+                if(padlock) inset-=Mathf.Min(0,Playfield.BaseTunnelOffset(this,rail,direction));
+                float first=Mathf.Min(front+(padlock?146:160),rail.Length);
+                rail.BarrierAt=Mathf.Max(first,rail.Length-inset);
+                // Keep a crossing visible instead of hiding it behind the counter.
+                // Slide only along this rail, never sideways onto another track.
+                for(float s=rail.BarrierAt; s>=first; s-=10)
+                {
+                    if(!RoomForBarrier(rail,rail.At(s))) continue;
+                    rail.BarrierAt=s;
+                    break;
+                }
+
+                // Find nose contact along the curve, not the exit tangent.
+                // The pitched locomotive and barrier are shorter in projection
+                // along the vertical axis. All distances are board units.
+                float lo=Mathf.Max(front,rail.BarrierAt-150),hi=rail.BarrierAt;
+                var centre=rail.BarrierCentre;
+                float contact=padlock ? 104 : 112;
+                for(int i=0;i<15;i++)
+                {
+                    float mid=(lo+hi)*.5f;
+                    Vector2 delta=centre-rail.At(mid);
+                    delta.y*=padlock ? 1.04f : rail.Vertical ? 1.18f : 1.24f;
+                    if(delta.sqrMagnitude>contact*contact) lo=mid;
+                    else hi=mid;
+                }
+                rail.BarrierStop=lo;
+            }
+        }
+        bool RoomForBarrier(Track rail,Vector2 centre)
+        {
+            foreach(var p in Pieces)
+            {
+                if(rail.Lock!=0 && (rail.Cover?.Top?.Contains(p)==true ||
+                    p.Track.Cover?.Top?.Exists(q=>q.Track==rail)==true)) continue;
+                if((p.Home-centre).sqrMagnitude<130*130) return false;
+                if(p.Partner==null && (p.Outlet-centre).sqrMagnitude<110*110) return false;
+                foreach(var sample in p.Wire)
+                    if((sample-centre).sqrMagnitude<72*72) return false;
+            }
+            return true;
+        }
+
         internal static float Nose(Track track,float lateral)=>(track.Vertical?56f:61f)-.016f*lateral*lateral;
 
         public Move Probe(Piece p,bool ignoreLocks=false)
         {
             if(!ignoreLocks && Locked(p)) return new Move(0,locked:true);
+            if(Ferry?.Carrier==p && !ignoreLocks) return new Move(Ferry.Travel);
             var own=ProbeTrack(p,ignoreLocks);
-            if(own.Clear && p.Partner!=null)
-            {
-                var partner=ProbeTrack(p.Partner,ignoreLocks);
-                if(!partner.Clear) return partner;
-            }
-            return own;
+            if(p.Partner==null || own.Obstacle!=null) return own;
+            var partner=ProbeTrack(p.Partner,ignoreLocks);
+            if(partner.Clear) return own;
+            if(partner.Obstacle!=null) return partner;
+            // Both linked engines cover the same fraction of their respective rails.
+            float limit=p.Run*(partner.Distance/p.Partner.Run);
+            return limit<own.Distance ? new Move(limit,barrier:partner.Barrier) : own;
         }
 
         Move ProbeTrack(Piece p,bool ignoreLocks)
         {
             var rail=p.Track;
-            var hit=new Move(rail.Length-p.Start);
+            var hit=!ignoreLocks && BarrierClosed(rail)
+                ? new Move(rail.BarrierStop-p.Start,barrier:rail)
+                : new Move(rail.Length-p.Start);
             foreach(var other in Pieces)
             {
                 // A buried rail and the group covering it never coexist.
                 if(ignoreLocks && other.Track.Cover?.Top?.Contains(p)==true) continue;
                 if(other==p || other==p.Partner || other.Gone || (!ignoreLocks && Hidden(other.Track))) continue;
+                // The carriage and its rear lead are below the raised crossing.
+                if(Ferry?.Carrier==other && p==Ferry.Crossing) continue;
                 // Followers on the same rail are spaced by TrainGame. Other
                 // rails must still wait for this train's cable to clear.
                 if(other.Track==rail && other.Departing) continue;
                 if(other.Track==rail && other.Start>p.Start)
                 {
-                    float gap=Mathf.Max(2,other.Start-p.Start-105);
+                    float gap=Mathf.Max(2,other.Start-p.Start-105*rail.Gauge);
                     if(gap<hit.Distance) hit=new Move(gap,other);
                 }
                 if(other.Follower) continue;
                 // Clip each segment of the cable against each swept rail segment.
                 for(int k=1;k<rail.Points.Length;k++)
                 {
-                    if(rail.Arc[k]<=p.Start || rail.Arc[k-1]>p.Start+hit.Distance+62) continue;
+                    if(rail.Arc[k]<=p.Start || rail.Arc[k-1]>p.Start+hit.Distance+62*rail.Gauge) continue;
                     Vector2 origin=rail.Points[k-1];
                     float len=rail.Arc[k]-rail.Arc[k-1];
                     var dir=(rail.Points[k]-origin)/len;
@@ -330,7 +422,7 @@ namespace TrainOut
                     {
                         Vector2 a=line[i-1]-origin,b=line[i]-origin;
                         float u=Vector2.Dot(a,across),v=Vector2.Dot(b,across);
-                        const float radius=32;
+                        float radius=32*rail.Gauge;
                         if(Mathf.Min(u,v)>radius || Mathf.Max(u,v)<-radius) continue;
                         float lo=0,hi=1;
                         if(Mathf.Abs(u-v)>.0001f)
@@ -340,13 +432,15 @@ namespace TrainOut
                         }
                         float forward=Vector2.Dot(b-a,dir),dv=v-u;
                         float at=Mathf.Abs(dv)<.0001f?(forward<0?hi:lo):
-                            Mathf.Clamp((-forward/(.032f*dv)-u)/dv,lo,hi);
+                            Mathf.Clamp((-forward*rail.Gauge/(.032f*dv)-u)/dv,lo,hi);
                         float x=Vector2.Dot(a,dir)+forward*at;
                         if(x<0 || x>len+6) continue;
                         float travel=rail.Arc[k-1]+x-p.Start;
                         if(travel<12) continue;
-                        float distance=Mathf.Max(2,travel-Nose(rail,u+dv*at));
-                        if(distance<hit.Distance) hit=new Move(distance,other,Mathf.Clamp(at<.5f?i-1:i,1,line.Length-2));
+                        float distance=Mathf.Max(2,travel-rail.Gauge*Nose(rail,(u+dv*at)/rail.Gauge));
+                        if(distance<hit.Distance)
+                            hit=new Move(distance,other,Mathf.Clamp(at<.5f?i-1:i,1,line.Length-2),
+                                wirePoint:Vector2.Lerp(line[i-1],line[i],at));
                     }
                 }
             }

@@ -14,6 +14,7 @@ namespace TrainOut
         public readonly Material Solid, Soft, Entering, EnteringShadow;
         readonly MaterialPropertyBlock props = new MaterialPropertyBlock();
         readonly Transform root;
+        internal ToySound Sound;
         public ToyKit(Transform root, TextAsset data,Shader solid,Shader soft)
         {
             this.root=root;
@@ -156,6 +157,13 @@ namespace TrainOut
             props.SetColor("_Paint",color);
             props.SetFloat("_Flash",flash);
             r.SetPropertyBlock(props);
+            props.Clear();
+        }
+        internal void Effect(Renderer renderer,string key,float value)
+        {
+            renderer.GetPropertyBlock(props);
+            props.SetFloat(key,value);
+            renderer.SetPropertyBlock(props);
             props.Clear();
         }
         public void Enter(Renderer renderer,Vector4 plane,bool shadow)

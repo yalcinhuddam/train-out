@@ -12,6 +12,7 @@ namespace TrainOut
         readonly Mesh tube, shade;
         readonly Color32[] colors;
         readonly CableGuide guide;
+        CableClearance clearance;
         internal float PadDistance=>guide.PadDistance;
         readonly Vector3[] vertices,normals,centres,strip,ground;
         static readonly Vector3 view=Quaternion.Euler(Playfield.Angle,0,0)*Vector3.forward;
@@ -39,7 +40,8 @@ namespace TrainOut
             ground=new Vector3[count];
             colors=new Color32[vertices.Length];
             var finish=new Vector2[vertices.Length];
-            System.Array.Fill(finish,new Vector2(6,0));
+            for(int i=0;i<finish.Length;i++)
+                finish[i]=new Vector2(6,(i/Sides)/(float)(count-1));
             var uv=new Vector4[count*2];
             var triangles=new int[(count-1)*Sides*6];
             var st=new int[(count-1)*6];
@@ -171,13 +173,23 @@ namespace TrainOut
             var startHeight=train.Rear.y*100;
             var rear=Playfield.Project(train.Rear);
             var other=mate==null ? default : Playfield.Project(mate.Rear);
-            var points=guide.Route(piece,tow,after,ref rear,ref other);
-            if(mate==null && after>0) field.AimPad(piece,tow,after.Value,points);
+            if(after.HasValue && piece.RetrievalPath==null && !guide.OnFerry)
+            {
+                clearance??=new CableClearance(field,Path);
+                clearance.Gather(field,piece);
+            }
+            var points=guide.Route(piece,tow,after,ref rear,ref other,after.HasValue?clearance:null);
+            float releaseProgress=guide.Release;
+            float pop=mate==null ? CableTow.Lift(releaseProgress) : 0;
+            if(mate==null && (after>0 || releaseProgress>0))
+            {
+                field.AimPad(piece,releaseProgress,pop,after.Value,points);
+                clearance?.Steer(train,releaseProgress);
+            }
             int last=count-1;
             float exit=tow?.ExitProgress ?? 0;
             float fade=mate==null ? Mathf.SmoothStep(0,1,(6-PadDistance)/6)
                                    : Mathf.SmoothStep(0,1,(exit-.24f)/.48f);
-            float pop=tow?.Pop ?? 0;
             for(int i=0;i<source.Length;i++)
             {
                 source[i]=points[i]+(impact?.Displacement(i) ?? Vector2.zero);
@@ -202,7 +214,7 @@ namespace TrainOut
             {
                 var jack=Playfield.Project(train.Jack);
                 var direction=(jack-Playfield.Project(train.Controller.transform.position)).normalized;
-                Bend(last,-1,jack,direction,reach,true,1-Mathf.SmoothStep(0,1,exit/.30f),points);
+                Bend(last,-1,jack,direction,reach,true,1-Mathf.SmoothStep(0,1,releaseProgress/.30f),points);
                 endHeight=train.Jack.y*100;
             }
             // A long loop passing near a tunnel can switch guides much faster
@@ -256,6 +268,7 @@ namespace TrainOut
                     previous=current;
                 }
             }
+            if(after.HasValue) clearance?.Fit(Path,piece.Run-tow.Distance,exit,mate!=null);
             for(int j=0;j<count;j++)
             {
                 float t=j/(float)last;

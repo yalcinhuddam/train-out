@@ -19,6 +19,10 @@ namespace TrainOut
         const float CentreToTip=.68f;
         public bool Busy=>phase==Phase.Parking || phase==Phase.Flying || phase==Phase.Turning;
         public bool Latched=>phase!=Phase.Open;
+        public bool Unlocking=>phase!=Phase.Ready && Latched;
+        float shake;
+        const float ShakeDuration=.23f;
+        public void Impact()=>shake=ShakeDuration;
 
         static (Color32 dark,Color32 light) Enamel(int id)
         {
@@ -133,6 +137,12 @@ namespace TrainOut
 
         public void Animate(float dt,bool covered)
         {
+            if(shake>0)
+            {
+                shake=Mathf.Max(0,shake-dt);
+                float t=shake/ShakeDuration;
+                body.localPosition=Vector3.right*(.065f*t*Mathf.Sin(4*Mathf.PI*t));
+            }
             if(phase==Phase.Waiting && !covered) Begin(end,socket,false);
             if(!Busy) return;
             elapsed+=dt;
